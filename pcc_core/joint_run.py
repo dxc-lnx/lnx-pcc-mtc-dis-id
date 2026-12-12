@@ -33,6 +33,7 @@ class JointResult:
     obs: list[JointObs]                               # every transverse joint observation, fragments included
     polygons: dict[int, list[tuple[str, np.ndarray]]] = field(default_factory=dict)  # frame -> (class, poly px)
     lanes: dict[int, LaneObs] = field(default_factory=dict)                          # frame -> lane edges
+    imgsz: int = 640                                                                  # model image size
 
 
 class JointRecorder:
@@ -73,7 +74,7 @@ class JointRecorder:
         slabs = build_slabs(joints)
         distresses = assign_distresses(joints, slabs, self.distress_obs, self.lane_obs, max_gap=cfg.max_distress_misses)
         return JointResult(joints, fragments, slabs, distresses, self.joint_obs, self.polygons,
-                           {ln.frame: ln for ln in self.lane_obs})
+                           {ln.frame: ln for ln in self.lane_obs}, self.imgsz)
 
 
 def _pieces(side: dict) -> list:
@@ -145,24 +146,33 @@ def best_overlay_frame(result: JointResult, slab: JointSlab, center_y: float) ->
                key=lambda f: abs((near.y_at(f, x) + far.y_at(f, x)) / 2 - center_y))
 
 
-def slab_joint_lines(result: JointResult, slab: JointSlab, frame: int) -> list[tuple[int, tuple, bool]]:
-    """(joint id, line, estimated) to draw on `frame`: every joint detected there, plus the slab's own two
-    joints at their estimated position (Joint.y_at, across the lane width they had when seen) when not."""
+def slab_joint_lines(result: JointResult, slab: JointSlab, frame: int) -> list[tuple[int, tuple, str]]:
+    """(joint id, line, how) to draw on `frame`, every line across the lane. how = 'detected' for every joint
+    detected there; the slab's own two joints are always included when not: 'edge' at the bottom row for a
+    start joint that has passed (the slab runs out of view), at the top row for an end joint not yet seen;
+    'estimated' (Joint.y_at) when the detector only missed it on this frame."""
     joint_of = _joint_of_obs(result)
-    out = [(joint_of[(o.frame, o.track_id)], o.line, False) for o in result.obs
+    out = [(joint_of[(o.frame, o.track_id)], o.line, 'detected') for o in result.obs
            if o.frame == frame and (o.frame, o.track_id) in joint_of]
     seen = {jid for jid, _, _ in out}
     by_id = {j.joint_id: j for j in result.joints}
+    lane = result.lanes.get(frame)
+    bottom = result.imgsz - 1
     for jid in (slab.near, slab.far):
-        if jid not in seen:
-            j = by_id[jid]
-            xl = float(np.median([o.line[0] for o in j.obs]))
-            xr = float(np.median([o.line[2] for o in j.obs]))
-            line = (xl, j.y_at(frame, xl), xr, j.y_at(frame, xr))
-            lane = result.lanes.get(frame)
-            if lane is not None:
-                line = extend_to_lane(line, *lane.edges_at((line[1] + line[3]) / 2))
-            out.append((jid, line, True))
+        if jid in seen:
+            continue
+        j = by_id[jid]
+        xl = float(np.median([o.line[0] for o in j.obs]))
+        xr = float(np.median([o.line[2] for o in j.obs]))
+        if frame > j.last_frame:     # passed below the detector's reach: the slab runs out of view
+            line, how = (xl, bottom, xr, bottom), 'edge'
+        elif frame < j.first_frame:
+            line, how = (xl, 0.0, xr, 0.0), 'edge'
+        else:
+            line, how = (xl, j.y_at(frame, xl), xr, j.y_at(frame, xr)), 'estimated'
+        if lane is not None:
+            line = extend_to_lane(line, *lane.edges_at((line[1] + line[3]) / 2))
+        out.append((jid, line, how))
     return out
 
 
@@ -197,12 +207,17 @@ def render_slab_overlays(video: Path, out_dir: Path, cfg, result: JointResult, f
                 cv2.polylines(img, [poly.astype(np.int32).reshape(-1, 1, 2)], True, c, 2)
                 x, y = poly.reshape(-1, 2).mean(axis=0)
                 cv2.putText(img, name, (int(x), int(y)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, c, 1)
-            for jid, (xl, yl, xr, yr), est in slab_joint_lines(result, s, f):
+            w = img.shape[1]
+            for jid, (xl, yl, xr, yr), how in slab_joint_lines(result, s, f):
                 mine = jid in (s.near, s.far)
                 color = (0, 255, 255) if mine else (200, 200, 200)
-                cv2.line(img, (int(xl), int(yl)), (int(xr), int(yr)), color, 1 if est else (3 if mine else 1))
-                label = f"J{jid} (est.)" if est else f"J{jid}"
-                cv2.putText(img, label, (int(xr) + 4, int(yr)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+                cv2.line(img, (int(xl), int(yl)), (int(xr), int(yr)), color,
+                         1 if how == 'estimated' else (3 if mine else 1))
+                label = f"J{jid} (est.)" if how == 'estimated' else f"J{jid}"
+                # label right of the line, kept inside the image (above the line at the bottom row)
+                tx = int(min(max(xr + 4, 0), w - 9 * len(label)))
+                ty = int(min(max(yr + 5, 14), img.shape[0] - 8))
+                cv2.putText(img, label, (tx, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
             mid = int(cfg.imgsz / 2)
             cv2.putText(img, f"Slab {s.slab_id}", (mid - 40, mid), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
             name = f"slab_{s.slab_id:04d}.jpg"
