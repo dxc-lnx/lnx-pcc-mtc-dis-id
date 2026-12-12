@@ -3,9 +3,11 @@ end of the video, and write joints.csv, joint_frames.csv and gps.csv."""
 from __future__ import annotations
 
 import csv
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from .detect import FrameDetections
@@ -115,3 +117,64 @@ def write_gps_csv(path: Path, processed_frames: int, stride: int, fps: float, tr
         rows.append({'video_frame': vf, 'time_s': f'{t:.3f}',
                      'lat': '' if pos is None else f'{pos[0]:.7f}', 'lon': '' if pos is None else f'{pos[1]:.7f}'})
     _write_csv(path, GPS_COLUMNS, rows)
+
+
+def best_overlay_frame(result: JointResult, slab: JointSlab, center_y: float) -> int:
+    """Processed frame in the slab's range where its middle (between its two joints, at the image centre
+    column) is closest to center_y."""
+    by_id = {j.joint_id: j for j in result.joints}
+    near, far = by_id[slab.near], by_id[slab.far]
+    x = center_y   # square model input: the centre column has the same coordinate as the centre row
+    return min(range(slab.entrance_frame, slab.exit_frame + 1),
+               key=lambda f: abs((near.y_at(f, x) + far.y_at(f, x)) / 2 - center_y))
+
+
+def _class_color(name: str) -> tuple[int, int, int]:
+    h = zlib.crc32(name.encode())
+    return 80 + h % 176, 80 + (h >> 8) % 176, 80 + (h >> 16) % 176
+
+
+def render_slab_overlays(video: Path, out_dir: Path, cfg, result: JointResult, fps: float, track: GpsTrack,
+                         disp: tuple[int, int]) -> dict[int, str]:
+    """One overlay JPEG per slab (slabs/slab_NNNN.jpg): the frame where the slab is most centred, re-read from
+    the video, with the recorded polygons, the joint lines (this slab's two thicker) and the slab id.
+    Returns slab_id -> path relative to out_dir."""
+    from .detect import preprocess
+    from .overlay import write_jpeg
+
+    out: dict[int, str] = {}
+    if not result.slabs:
+        return out
+    joint_of = {t: j.joint_id for j in result.joints for t in j.track_ids}
+    lines_at: dict[int, list[tuple[int, tuple]]] = {}
+    for o in result.obs:
+        if o.track_id in joint_of:
+            lines_at.setdefault(o.frame, []).append((joint_of[o.track_id], o.line))
+    cap = cv2.VideoCapture(str(video))
+    try:
+        for s in result.slabs:
+            f = best_overlay_frame(result, s, cfg.imgsz / 2)
+            vf = f * cfg.frame_stride
+            cap.set(cv2.CAP_PROP_POS_FRAMES, vf)
+            ok, frame = cap.read()
+            if not ok:
+                continue
+            img, _ = preprocess(frame, cfg)
+            for name, poly in result.polygons.get(f, []):
+                c = _class_color(name)
+                cv2.polylines(img, [poly.astype(np.int32).reshape(-1, 1, 2)], True, c, 2)
+                x, y = poly.reshape(-1, 2).mean(axis=0)
+                cv2.putText(img, name, (int(x), int(y)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, c, 1)
+            for jid, (xl, yl, xr, yr) in lines_at.get(f, []):
+                mine = jid in (s.near, s.far)
+                color = (0, 255, 255) if mine else (200, 200, 200)
+                cv2.line(img, (int(xl), int(yl)), (int(xr), int(yr)), color, 3 if mine else 1)
+                cv2.putText(img, f"J{jid}", (int(xr) + 4, int(yr)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+            mid = int(cfg.imgsz / 2)
+            cv2.putText(img, f"Slab {s.slab_id}", (mid - 40, mid), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+            name = f"slab_{s.slab_id:04d}.jpg"
+            write_jpeg(out_dir / 'slabs' / name, cv2.resize(img, disp), track.at(vf / fps) if len(track) else None)
+            out[s.slab_id] = f'slabs/{name}'
+    finally:
+        cap.release()
+    return out

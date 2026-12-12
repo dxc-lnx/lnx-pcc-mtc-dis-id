@@ -13,7 +13,7 @@ from . import legacy_tracking as lt
 from .config import DISTRESS_COLUMNS, PipelineConfig
 from .counting import count_slab_distresses
 from .gps import GpsTrack, load_track
-from .joint_run import GPS_CSV, JointRecorder, write_gps_csv, write_joint_csvs
+from .joint_run import GPS_CSV, JointRecorder, render_slab_overlays, write_gps_csv, write_joint_csvs
 from .labels import LabelWriter
 from .overlay import Annotator, BestFrameKeeper, display_size, write_jpeg
 from .tracking import SlabTracker
@@ -179,8 +179,11 @@ def process_video(video: str | Path, out_dir: str | Path, cfg: PipelineConfig, *
     if joint_mode:
         result = recorder.finish(cfg)
         log.info("Joints: %d (fragments: %d), slabs: %d", len(result.joints), len(result.fragments), len(result.slabs))
+        images = render_slab_overlays(video, out_dir, cfg, result, fps, track, (disp_w, disp_h)) \
+            if cfg.save_overlays else {}
         for s in result.slabs:
-            rows.add_values(s.slab_id, s.entrance_frame, s.exit_frame, result.distresses[s.slab_id], '')
+            rows.add_values(s.slab_id, s.entrance_frame, s.exit_frame, result.distresses[s.slab_id],
+                            images.get(s.slab_id, ''))
         write_joint_csvs(out_dir, result, cfg.frame_stride)
         write_gps_csv(out_dir / GPS_CSV, processed + 1, cfg.frame_stride, fps, track)
     elif cfg.flush_active_at_end and processed >= 0:

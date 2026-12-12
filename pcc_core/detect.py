@@ -21,6 +21,15 @@ def empty_detection_data() -> dict:
     }
 
 
+def preprocess(frame: np.ndarray, cfg: PipelineConfig) -> tuple[np.ndarray, int]:
+    """Video frame -> (imgsz x imgsz model input, pre_resize height): resize, drop the hood rows, resize."""
+    frame = cv2.resize(frame, (cfg.pre_resize, cfg.pre_resize))
+    height = frame.shape[0]
+    frame = frame[:cfg.roi_y_limit, :]
+    frame = cv2.resize(src=frame, dsize=(cfg.imgsz, cfg.imgsz))
+    return frame, height
+
+
 @dataclass
 class FrameDetections:
     roi_frame: np.ndarray        # imgsz x imgsz BGR image the model saw
@@ -43,12 +52,7 @@ class Detector:
             self.tracker = sv.ByteTrack(frame_rate=max(1, int(fps / cfg.frame_stride)), **asdict(cfg.tracker))
 
     def preprocess(self, frame: np.ndarray) -> tuple[np.ndarray, int]:
-        c = self.cfg
-        frame = cv2.resize(frame, (c.pre_resize, c.pre_resize))
-        height = frame.shape[0]
-        frame = frame[:c.roi_y_limit, :]
-        frame = cv2.resize(src=frame, dsize=(c.imgsz, c.imgsz))
-        return frame, height
+        return preprocess(frame, self.cfg)
 
     def __call__(self, frame: np.ndarray, frame_index: int) -> FrameDetections:
         roi, height = self.preprocess(frame)
