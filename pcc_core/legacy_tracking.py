@@ -12,6 +12,7 @@ import logging
 import numpy as np
 from skimage.morphology import skeletonize
 from supervision.detection.core import Detections
+from .joints import mask_center_line
 
 MAX_DISTRESS_MISSES = 7
 
@@ -124,7 +125,8 @@ def extract_distress_data(detections: Detections, comb_lists: dict, frame_index:
                     comb_lists[name]['ids'].append(tracker_id)
                     comb_lists[name]['lookup'][tracker_id] = {'id': tracker_id, 'center_y': center_y}
             elif name == 'Transverse_joint':
-                comb_lists[name].append({'id': tracker_id, 'center_y': center_y, 'center_x': center_x})
+                comb_lists[name].append({'id': tracker_id, 'center_y': center_y, 'center_x': center_x,
+                                         'line': mask_center_line(mask)})
             else:
                 comb_lists['distress'].append({
                     'center_x': center_x,
