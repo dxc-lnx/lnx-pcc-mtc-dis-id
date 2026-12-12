@@ -70,6 +70,7 @@ add_library(dr_core STATIC
   src/core/project.cpp
   src/core/joints.cpp
   src/core/review_state.cpp
+  src/core/slab_image.cpp
 )
 target_include_directories(dr_core PUBLIC src)
 target_link_libraries(dr_core PUBLIC Qt6::Core Qt6::Gui ${OpenCV_LIBS})
@@ -122,6 +123,7 @@ if(DR_BUILD_APP)
     src/ui/dialogs.cpp
     src/ui/frame_scrubber.cpp
     src/ui/slab_tree.cpp
+    src/ui/slab_panel.cpp
     src/ui/main_window.cpp
   )
   target_link_libraries(dr_ui PUBLIC dr_sam Qt6::Widgets)

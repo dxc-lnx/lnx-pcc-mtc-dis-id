@@ -5,6 +5,7 @@
 #include "ui/polygon_item.h"
 
 #include <QCursor>
+#include <QGraphicsLineItem>
 #include <QGraphicsPathItem>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsRectItem>
@@ -32,7 +33,7 @@ namespace {
 constexpr double kZoomMin = 0.05, kZoomMax = 32.0;
 constexpr double kZoomStep = 1.25;
 
-bool is_draw_tool(Tool t) { return t == Tool::Add || t == Tool::Sam || t == Tool::Erase; }  // clicks draw, not select
+bool is_draw_tool(Tool t) { return t == Tool::Add || t == Tool::Sam || t == Tool::Erase || t == Tool::Joint; }  // clicks draw, not select
 
 Polygons copy_polys(const Polygons& polys) {
   Polygons out;
@@ -142,6 +143,9 @@ void Canvas::load(const QString& image_path, const NormScaleFn& scale_fn, Polygo
   draft_item_ = nullptr;
   ghost_ = nullptr;
   joint_items_.clear();
+  joint_preview_ = nullptr;
+  joint_a_.reset();
+  drag_key_.clear();
   sam_items_.clear();
   sam_preview_ = nullptr;
   sam_outline_ = nullptr;
@@ -197,6 +201,7 @@ void Canvas::set_joint_lines(const std::vector<JointDraw>& lines) {
     delete it;
   }
   joint_items_.clear();
+  joint_lines_ = lines;
   if (!pixmap_item_) return;
   const double w = img_size_.width(), h = img_size_.height();
   for (const JointDraw& j : lines) {
@@ -226,6 +231,23 @@ void Canvas::set_joint_lines(const std::vector<JointDraw>& lines) {
     scene()->addItem(label);
     joint_items_.push_back(label);
   }
+}
+
+void Canvas::cancel_joint() {
+  joint_a_.reset();
+  drag_key_.clear();
+  delete joint_preview_;
+  joint_preview_ = nullptr;
+}
+
+void Canvas::update_joint_preview(const Line& l) {
+  if (!joint_preview_) {
+    QPen pen(QColor(255, 220, 0), 2.5, Qt::DashLine);
+    pen.setCosmetic(true);
+    joint_preview_ = scene()->addLine(QLineF(), pen);
+    joint_preview_->setZValue(20);
+  }
+  joint_preview_->setLine(QLineF(l.xl, l.yl, l.xr, l.yr));
 }
 
 void Canvas::clear_polygon_items() {
@@ -359,6 +381,7 @@ bool Canvas::set_tool(Tool tool) {
   }
   cancel_draft();
   cancel_sam();
+  cancel_joint();
   tool_ = tool;
   setDragMode(is_draw_tool(tool) ? NoDrag : RubberBandDrag);
   for (PolygonItem* item : std::as_const(items_)) {
@@ -693,6 +716,45 @@ void Canvas::mousePressEvent(QMouseEvent* event) {
     event->accept();
     return;
   }
+  if (tool_ == Tool::Joint && mode_ != DisplayMode::Ai) {
+    if (event->button() == Qt::RightButton) {
+      cancel_joint();
+    } else if (event->button() == Qt::LeftButton) {
+      const QPointF sp = clamp_to_image(mapToScene(event->position().toPoint()));
+      if (!joint_a_) {  // on a drawn (manual) joint's line: drag it
+        for (const JointDraw& j : joint_lines_) {
+          if (!j.key.startsWith(u'M')) continue;
+          const QPointF a = mapFromScene(QPointF(j.line.xl, j.line.yl)), b = mapFromScene(QPointF(j.line.xr, j.line.yr));
+          const QPointF p = event->position(), ab = b - a;
+          const double len2 = QPointF::dotProduct(ab, ab);
+          const double t = len2 > 0 ? std::clamp(QPointF::dotProduct(p - a, ab) / len2, 0.0, 1.0) : 0.0;
+          const QPointF d = p - (a + t * ab);
+          if (std::hypot(d.x(), d.y()) <= 8) {
+            drag_key_ = j.key;
+            drag_line_ = j.line;
+            drag_start_ = sp;
+            update_joint_preview(j.line);
+            event->accept();
+            return;
+          }
+        }
+        joint_a_ = sp;
+        update_joint_preview({sp.x(), sp.y(), sp.x(), sp.y()});
+        emit message(QStringLiteral("Joint: click the other end of the joint (right-click / Esc cancels)."));
+      } else {
+        Line l{joint_a_->x(), joint_a_->y(), sp.x(), sp.y()};
+        if (l.xl > l.xr) l = {l.xr, l.yr, l.xl, l.yl};
+        cancel_joint();
+        if (l.xr - l.xl < 10) {
+          emit message(QStringLiteral("Joint: draw it across the lane (the two ends left and right)."));
+        } else {
+          emit joint_drawn(l);
+        }
+      }
+    }
+    event->accept();
+    return;
+  }
   if (tool_ == Tool::Sam && mode_ != DisplayMode::Ai) {
     if (region_mode_) {
       if (event->button() == Qt::LeftButton) {
@@ -732,10 +794,28 @@ void Canvas::mouseMoveEvent(QMouseEvent* event) {
   emit cursor_moved(sp.x(), sp.y());
   if (!draft_.empty()) update_draft(sp);
   if (region_mode_ && !region_draft_.empty()) update_region_item(&sp);
+  if (tool_ == Tool::Joint) {
+    const QPointF c = clamp_to_image(sp);
+    if (!drag_key_.isEmpty() && (event->buttons() & Qt::LeftButton)) {
+      const QPointF d = c - drag_start_;
+      update_joint_preview({drag_line_.xl + d.x(), drag_line_.yl + d.y(), drag_line_.xr + d.x(), drag_line_.yr + d.y()});
+    } else if (joint_a_) {
+      update_joint_preview({joint_a_->x(), joint_a_->y(), c.x(), c.y()});
+    }
+  }
   QGraphicsView::mouseMoveEvent(event);
 }
 
 void Canvas::mouseReleaseEvent(QMouseEvent* event) {
+  if (tool_ == Tool::Joint && !drag_key_.isEmpty() && event->button() == Qt::LeftButton) {
+    const QPointF d = clamp_to_image(mapToScene(event->position().toPoint())) - drag_start_;
+    const QString key = drag_key_;
+    const Line l{drag_line_.xl + d.x(), drag_line_.yl + d.y(), drag_line_.xr + d.x(), drag_line_.yr + d.y()};
+    cancel_joint();
+    if (std::hypot(d.x(), d.y()) >= 1) emit joint_moved(key, l);
+    event->accept();
+    return;
+  }
   if (pan_start_ && (event->button() == Qt::MiddleButton || event->button() == Qt::LeftButton)) {
     pan_start_.reset();
     viewport()->setCursor(space_down_ ? Qt::OpenHandCursor : (is_draw_tool(tool_) ? Qt::CrossCursor : Qt::ArrowCursor));
@@ -765,6 +845,10 @@ void Canvas::keyPressEvent(QKeyEvent* event) {
   if (key == Qt::Key_Space && !event->isAutoRepeat()) {
     space_down_ = true;
     viewport()->setCursor(Qt::OpenHandCursor);
+    return;
+  }
+  if (key == Qt::Key_Escape && (joint_a_ || !drag_key_.isEmpty())) {
+    cancel_joint();
     return;
   }
   if (region_mode_) {

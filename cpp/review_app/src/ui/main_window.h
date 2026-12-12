@@ -58,6 +58,16 @@ class MainWindow : public QMainWindow {
   bool read_only() const;
   bool ai_canvas_visible() const;
   void select_slab(int video, int slab);
+  // slab review (also the slab panel's buttons)
+  void adjust_count(const QString& cls, int delta);
+  void delete_joint(const QString& key);
+  void same_joint(const QString& a, const QString& b);
+  void restore_fragment(int track);
+  void add_joint(const Line& line);  // drawn on the current frame
+  void move_joint(const QString& key, const Line& line);
+  void mark_reviewed();
+  void flag_slab();
+  void reset_slab();
 
  protected:
   void closeEvent(QCloseEvent* event) override;
@@ -143,7 +153,11 @@ class MainWindow : public QMainWindow {
   void duplicate_selected();
   void paste_to_next_frames();
 
-  // slab review (Task 8 adds the slab panel and joint editing)
+  // slab review
+  void apply_edits(const JointEdits& edits, const QString& text);  // pushes an undoable joint edit
+  void set_edits(const JointEdits& edits);                           // applies one (undo/redo)
+  void refresh_panel();
+  void check_added_polygons();
   void open_settings();
   void about();
   void check_expiry();
@@ -186,6 +200,8 @@ class MainWindow : public QMainWindow {
 
   QAction *a_open_, *a_save_, *a_settings_, *a_quit_, *a_switch_user_;
   QAction *a_prev_frame_, *a_next_frame_, *a_play_, *a_prev_slab_, *a_next_slab_;
+  QAction *a_add_joint_, *a_undo_joint_, *a_redo_joint_, *a_review_, *a_flag_;
+  QSet<qint64> known_uids_;  // human polygons already on the frame (for the "count it?" prompt)
   QAction *a_undo_, *a_redo_, *a_copy_, *a_cut_, *a_paste_, *a_paste_cursor_, *a_paste_next_, *a_duplicate_,
       *a_merge_, *a_reduce_vertices_, *a_delete_, *a_change_class_, *a_select_all_, *a_hide_selected_,
       *a_show_hidden_, *a_rougher_, *a_finer_;

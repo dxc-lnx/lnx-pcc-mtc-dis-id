@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+class QGraphicsLineItem;
 class QGraphicsPathItem;
 class QGraphicsPixmapItem;
 
@@ -32,7 +33,7 @@ namespace dr {
 class PolygonItem;
 
 enum class DisplayMode { Ai, Both, Human };
-enum class Tool { Select, Add, Edit, Sam, Erase };  // Erase = Polygon Delete
+enum class Tool { Select, Add, Edit, Sam, Erase, Joint };  // Erase = Polygon Delete; Joint = draw/drag a joint line
 
 QString mode_key(DisplayMode m);  // 'ai' / 'both' / 'human' (the Python app's settings values)
 DisplayMode mode_from_key(const QString& key);
@@ -173,6 +174,8 @@ class Canvas : public QGraphicsView {
   void sam_prompt_changed();  // SAM points changed: main window sends a new request
   void sam_region_mode_changed(bool on);
   void sam_accepted();  // SAM polygon(s) added: main window returns to the Select tool
+  void joint_drawn(const dr::Line& line);                    // Joint tool: two clicks (image px)
+  void joint_moved(const QString& key, const dr::Line& line);  // Joint tool: a manual joint dragged
 
  protected:
   void wheelEvent(QWheelEvent* event) override;
@@ -229,6 +232,14 @@ class Canvas : public QGraphicsView {
   const Polygons* compare_human_ = nullptr;  // set on the AI pane of the split view
   QGraphicsPathItem* ghost_ = nullptr;
   std::vector<QGraphicsItem*> joint_items_;
+  std::vector<JointDraw> joint_lines_;              // as drawn, for the Joint tool's hit test
+  std::optional<QPointF> joint_a_;                  // Joint tool: first click
+  QGraphicsLineItem* joint_preview_ = nullptr;
+  QString drag_key_;                                // Joint tool: manual joint being dragged
+  Line drag_line_;
+  QPointF drag_start_;
+  void cancel_joint();
+  void update_joint_preview(const Line& l);
   bool show_labels_ = true;
   QSet<int> hidden_classes_;
   QSet<qint64> hidden_uids_;  // human-layer polygons hidden one by one

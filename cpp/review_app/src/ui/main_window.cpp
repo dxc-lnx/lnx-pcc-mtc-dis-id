@@ -6,7 +6,9 @@
 #include "core/presence.h"
 #include "sam/sam_engine.h"
 #include "ui/frame_scrubber.h"
+#include "core/slab_image.h"
 #include "ui/sam_worker.h"
+#include "ui/slab_panel.h"
 #include "ui/slab_tree.h"
 
 #include <QAction>
@@ -14,6 +16,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QDateTime>
 #include <QComboBox>
 #include <QDir>
 #include <QDockWidget>
@@ -36,6 +39,7 @@
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolBar>
+#include <QUndoCommand>
 #include <QUndoStack>
 #include <QVBoxLayout>
 
@@ -96,6 +100,19 @@ Polygons human_polygons(const Video& v, int video_frame, const Polygons& ai) {
   return out;
 }
 
+// One joint edit on the video's joint-edit undo stack: before/after snapshots of the edits
+class JointEditCommand : public QUndoCommand {
+ public:
+  JointEditCommand(JointEdits before, JointEdits after, const QString& text, std::function<void(const JointEdits&)> apply)
+      : QUndoCommand(text), before_(std::move(before)), after_(std::move(after)), apply_(std::move(apply)) {}
+  void redo() override { apply_(after_); }
+  void undo() override { apply_(before_); }
+
+ private:
+  JointEdits before_, after_;
+  std::function<void(const JointEdits&)> apply_;
+};
+
 bool is_ai_slab(const QString& key) {
   static const QRegularExpression re(QStringLiteral(R"(^J(\d+)\|J(\d+)$)"));
   const auto m = re.match(key);
@@ -120,6 +137,7 @@ MainWindow::MainWindow(const QString& open_path)
   scrubber_ = new FrameScrubber;
   tree_ = new SlabTree;
   tree_->set_long_threshold(long_slab_ft_);
+  panel_ = new SlabPanel;
   setCentralWidget(build_centre());
   build_docks();
   build_actions();
@@ -167,6 +185,7 @@ MainWindow::~MainWindow() {
   }
   scrubber_->disconnect(this);
   tree_->disconnect(this);
+  panel_->disconnect(this);
 }
 
 // ---- accessors ------------------------------------------------------------------------------------------------
@@ -208,6 +227,7 @@ QWidget* MainWindow::build_centre() {
   split_->addWidget(human_pane);
   split_->setChildrenCollapsible(false);
   banner_ = new QLabel;
+  banner_->setObjectName(QStringLiteral("read_only_banner"));
   banner_->setStyleSheet(QStringLiteral("background:#b3261e; color:white; font-weight:bold; padding:4px;"));
   banner_->setAlignment(Qt::AlignCenter);
   banner_->hide();
@@ -226,7 +246,11 @@ void MainWindow::build_docks() {
   tree_dock_->setObjectName("slab_tree_dock");
   tree_dock_->setWidget(tree_);
   addDockWidget(Qt::LeftDockWidgetArea, tree_dock_);
-  resizeDocks({tree_dock_}, {300}, Qt::Horizontal);
+  panel_dock_ = new QDockWidget(QStringLiteral("Slab"), this);
+  panel_dock_->setObjectName("slab_panel_dock");
+  panel_dock_->setWidget(panel_);
+  addDockWidget(Qt::RightDockWidgetArea, panel_dock_);
+  resizeDocks({tree_dock_, panel_dock_}, {300, 320}, Qt::Horizontal);
 }
 
 QAction* MainWindow::act(const QString& text, std::function<void()> slot, const QList<QKeySequence>& keys,
@@ -312,7 +336,21 @@ void MainWindow::build_actions() {
                       QStringLiteral("Draw a polygon: the parts of all visible polygons inside it are deleted "
                                      "(C / Enter / right-click closes it)"),
                       true);
-  for (QAction* a : {a_tool_select_, a_tool_add_, a_tool_edit_, a_tool_sam_, a_tool_erase_}) tool_group_->addAction(a);
+  a_add_joint_ = act(QStringLiteral("Add Joint"), [this] { set_tool(Tool::Joint); }, {KS("J")},
+                     QStringLiteral("Draw a missed (or fake) transverse joint: click its two ends; drag a drawn joint "
+                                    "to adjust it on this frame"),
+                     true);
+  for (QAction* a : {a_tool_select_, a_tool_add_, a_tool_edit_, a_tool_sam_, a_tool_erase_, a_add_joint_})
+    tool_group_->addAction(a);
+  a_undo_joint_ = act(QStringLiteral("Undo Joint Edit"), [this] { if (state()) state()->joint_undo->undo(); },
+                      {KS("Ctrl+Alt+Z")});
+  a_redo_joint_ = act(QStringLiteral("Redo Joint Edit"), [this] { if (state()) state()->joint_undo->redo(); },
+                      {KS("Ctrl+Alt+Y")});
+  a_review_ = act(QStringLiteral("Mark Slab Reviewed"), [this] { mark_reviewed(); },
+                  {KS("R"), KS("Ctrl+Return"), KS("Ctrl+Enter")},
+                  QStringLiteral("Save, mark this slab reviewed and go to the next unreviewed one"));
+  a_flag_ = act(QStringLiteral("Flag Slab…"), [this] { flag_slab(); }, {KS("F")},
+                QStringLiteral("Flag this slab for a second opinion"));
   a_sam_region_ = act(QStringLiteral("SAM &Region"), [this] { toggle_sam_region(); }, {KS("G")},
                       QStringLiteral("Draw a region, then SAM finds distresses only inside it"), true);
   a_to_sam_ = act(QStringLiteral("To SAM"), [this] { to_sam(); }, {KS("T")},
@@ -346,7 +384,7 @@ void MainWindow::build_actions() {
   a_shortcuts_ = act(QStringLiteral("&Keyboard Shortcuts"), [this] { ShortcutsDialog(this).exec(); }, {KS("F11")});
 
   edit_actions_ = {a_cut_, a_paste_, a_paste_cursor_, a_paste_next_, a_duplicate_, a_delete_, a_change_class_,
-                   a_reduce_vertices_, a_tool_add_, a_tool_edit_, a_tool_erase_};
+                   a_reduce_vertices_, a_tool_add_, a_tool_edit_, a_tool_erase_, a_add_joint_, a_review_, a_flag_};
   frame_actions_ = {a_save_, a_prev_frame_, a_next_frame_, a_play_, a_prev_slab_, a_next_slab_, a_copy_, a_select_all_};
   frame_actions_ += edit_actions_;
 
@@ -394,8 +432,10 @@ void MainWindow::build_menus() {
   ai_canvas_->set_hidden_classes(hidden);
   m->addSeparator();
   m->addAction(tree_dock_->toggleViewAction());
+  m->addAction(panel_dock_->toggleViewAction());
   m = mb->addMenu(QStringLiteral("&Review"));
-  add_all(m, {a_prev_frame_, a_next_frame_, a_play_, nullptr, a_prev_slab_, a_next_slab_});
+  add_all(m, {a_prev_frame_, a_next_frame_, a_play_, nullptr, a_prev_slab_, a_next_slab_, nullptr, a_review_, a_flag_,
+              nullptr, a_add_joint_, a_undo_joint_, a_redo_joint_});
   m = mb->addMenu(QStringLiteral("&Help"));
   m->addAction(a_shortcuts_);
   m->addAction(QStringLiteral("&About"), this, [this] { about(); });
@@ -435,7 +475,8 @@ void MainWindow::build_toolbars() {
   tb->setToolButtonStyle(Qt::ToolButtonTextOnly);
   addToolBar(tb);
   tb->addWidget(new QLabel(QStringLiteral(" Tool: ")));
-  for (QAction* a : {a_tool_select_, a_tool_add_, a_tool_edit_, a_tool_erase_, a_tool_sam_, a_sam_region_, a_to_sam_})
+  for (QAction* a : {a_tool_select_, a_tool_add_, a_tool_edit_, a_tool_erase_, a_tool_sam_, a_sam_region_, a_to_sam_,
+                     a_add_joint_})
     tb->addAction(a);
   tb->addWidget(new QLabel(QStringLiteral(" SAM detail: Rough ")));
   detail_slider_ = new QSlider(Qt::Horizontal);
@@ -528,6 +569,17 @@ void MainWindow::connect_signals() {
     connect(a, &Canvas::cursor_left, b, &Canvas::hide_ghost_cursor);
   }
   connect(tree_, &SlabTree::slab_activated, this, &MainWindow::select_slab);
+  connect(canvas_, &Canvas::joint_drawn, this, &MainWindow::add_joint);
+  connect(canvas_, &Canvas::joint_moved, this, &MainWindow::move_joint);
+  connect(canvas_, &Canvas::changed, this, &MainWindow::check_added_polygons);
+  connect(panel_, &SlabPanel::adjust, this, &MainWindow::adjust_count);
+  connect(panel_, &SlabPanel::add_joint, this, [this] { set_tool(Tool::Joint); });
+  connect(panel_, &SlabPanel::delete_joint, this, &MainWindow::delete_joint);
+  connect(panel_, &SlabPanel::same_joint, this, &MainWindow::same_joint);
+  connect(panel_, &SlabPanel::restore_fragment, this, &MainWindow::restore_fragment);
+  connect(panel_, &SlabPanel::mark_reviewed, this, &MainWindow::mark_reviewed);
+  connect(panel_, &SlabPanel::flag, this, &MainWindow::flag_slab);
+  connect(panel_, &SlabPanel::reset_slab, this, &MainWindow::reset_slab);
   connect(scrubber_, &FrameScrubber::frame_changed, this, &MainWindow::show_frame);
 }
 
@@ -641,6 +693,7 @@ void MainWindow::recompute(int v) {
   st.slabs = slabs_of(*st.joints);
   st.autos = auto_counts(vid, *st.joints, st.slabs);
   refresh_tree(v);
+  if (v == video_) refresh_panel();
 }
 
 void MainWindow::refresh_tree(int v) {
@@ -676,11 +729,17 @@ void MainWindow::select_slab(int v, int s) {
   const int keep = frame_;
   scrubber_->blockSignals(true);
   scrubber_->set_frames(frames, vid.run.fps / vid.run.stride / vid.run.label_every, note);
-  if (keep >= 0) scrubber_->set_current(keep);
+  // stay on the frame when the new slab has it, else start where the slab is most centred
+  if (keep >= 0 && std::find(frames.begin(), frames.end(), keep) != frames.end()) {
+    scrubber_->set_current(keep);
+  } else if (!frames.empty()) {
+    scrubber_->set_current(best_slab_frame(vid, *st.joints, slab, frames));
+  }
   scrubber_->blockSignals(false);
   frame_ = -1;  // force a reload: the slab's joint lines differ
   show_frame(scrubber_->current());
   tree_->set_current(v, s);
+  refresh_panel();
   update_status_line();
   update_enabled();
 }
@@ -706,6 +765,8 @@ void MainWindow::show_frame(int vf) {
     const Polygons ai = read_labels(vid->ai_label_path(vf));
     const bool keep = a_keep_view_->isChecked() && canvas_->has_image();
     canvas_->load(vid->image_path(vf), image_scale, ai, human_polygons(*vid, vf, ai), keep);
+    known_uids_.clear();
+    for (const Polygon& p : canvas_->human()) known_uids_.insert(p.uid);
     frame_ = vf;
     sam_crop_.reset();
     load_ai_pane();
@@ -743,6 +804,18 @@ bool MainWindow::save_review() {
   VideoState* st = state();
   if (!vid || !st || st->locked || st->review->empty()) return true;
   try {
+    // images for the slabs the reviewer's joint edits made (AI slabs keep the pipeline's image)
+    for (const SlabDef& s : st->slabs) {
+      if (is_ai_slab(s.key()) || (st->new_images.contains(s.key()) &&
+                                  QFileInfo::exists(QDir(vid->dir).filePath(st->new_images.value(s.key())))))
+        continue;
+      const std::vector<int> frames =
+          slab_frames(vid->frames, vid->video_frame(s.entrance_frame), vid->video_frame(s.exit_frame), nullptr);
+      const int f = best_slab_frame(*vid, *st->joints, s, frames);
+      if (f < 0) continue;
+      const Polygons ai = read_labels(vid->ai_label_path(f));
+      st->new_images.insert(s.key(), render_slab_image(*vid, *st->joints, s, human_polygons(*vid, f, ai), f));
+    }
     st->review->save();
     write_slabs_reviewed(*vid, *st->joints, st->slabs, st->autos, *st->review, st->new_images,
                          QDir(vid->review_dir()).filePath(QStringLiteral("slabs_reviewed.csv")));
@@ -950,6 +1023,10 @@ void MainWindow::set_tool(Tool tool) {
     case Tool::Edit: a_tool_edit_->setChecked(true); break;
     case Tool::Sam: a_tool_sam_->setChecked(true); break;
     case Tool::Erase: a_tool_erase_->setChecked(true); break;
+    case Tool::Joint:
+      a_add_joint_->setChecked(true);
+      statusBar()->showMessage(QStringLiteral("Joint: click the two ends of the joint, across the lane."), 6000);
+      break;
   }
 }
 
@@ -984,6 +1061,10 @@ void MainWindow::update_enabled() {
   a_merge_->setEnabled(editable && n_sel >= 2);
   a_hide_selected_->setEnabled(has_frame && n_sel >= 1);
   a_show_hidden_->setEnabled(has_frame && !canvas_->hidden_uids().isEmpty());
+  const VideoState* st = state();
+  const bool joint_edit = has_frame && st && !st->locked;
+  a_undo_joint_->setEnabled(joint_edit && st->joint_undo->canUndo());
+  a_redo_joint_->setEnabled(joint_edit && st->joint_undo->canRedo());
   update_undo_actions();
 }
 
@@ -1220,6 +1301,224 @@ void MainWindow::paste_to_next_frames() {
   }
   save_review();
   statusBar()->showMessage(QStringLiteral("Pasted into the next %1 frame(s).").arg(n), 6000);
+}
+
+// ---- slab review: counts, status, joint edits ------------------------------------------------------------------
+
+void MainWindow::refresh_panel() {
+  const Video* vid = video();
+  const VideoState* st = state();
+  if (!vid || !st || slab_ < 0 || slab_ >= static_cast<int>(st->slabs.size())) {
+    panel_->clear();
+    return;
+  }
+  const SlabDef& s = st->slabs[slab_];
+  const JointSet& js = *st->joints;
+  SlabPanelData d;
+  d.index = slab_;
+  d.slab = s;
+  d.length_ft = slab_length_ft(*vid, js, s);
+  d.autos = st->autos[slab_];
+  d.finals = final_counts(d.autos, st->review->adjustments(s.key()));
+  d.status = st->review->status(s.key());
+  d.deletable = {s.near, s.far};
+  const int a = js.index_of(s.near), b = js.index_of(s.far);
+  const auto track_joint = [&](int i) { return i >= 0 && i < js.size() && js.kind(i) != QStringLiteral("manual"); };
+  if (track_joint(a) && track_joint(a - 1)) d.same_options << qMakePair(js.key(a - 1), s.near);
+  if (track_joint(a) && track_joint(b)) d.same_options << qMakePair(s.near, s.far);
+  if (track_joint(b) && track_joint(b + 1)) d.same_options << qMakePair(s.far, js.key(b + 1));
+  QSet<int> frags;
+  for (const JointObs& o : vid->joint_obs) {
+    if (o.frame >= s.entrance_frame && o.frame <= s.exit_frame && !vid->ai_joint_of.contains({o.frame, o.track_id}) &&
+        std::find(st->edits.promoted.begin(), st->edits.promoted.end(), o.track_id) == st->edits.promoted.end())
+      frags.insert(o.track_id);
+  }
+  d.fragments = QList<int>(frags.begin(), frags.end());
+  std::sort(d.fragments.begin(), d.fragments.end());
+  d.editable = !st->locked;
+  panel_->set_data(d);
+}
+
+void MainWindow::adjust_count(const QString& cls, int delta) {
+  VideoState* st = state();
+  if (!st || slab_ < 0 || st->locked) return;
+  const SlabDef& s = st->slabs[slab_];
+  st->review->adjust(s.key(), cls, delta, st->autos[slab_].value(cls), reviewer_);
+  refresh_panel();
+  refresh_tree(video_);
+  save_review();
+}
+
+void MainWindow::reset_slab() {
+  VideoState* st = state();
+  if (!st || slab_ < 0 || st->locked) return;
+  st->review->reset_adjustments(st->slabs[slab_].key());
+  refresh_panel();
+  refresh_tree(video_);
+  save_review();
+}
+
+void MainWindow::mark_reviewed() {
+  VideoState* st = state();
+  if (!st || slab_ < 0 || !require_editable()) return;
+  if (!save_current()) return;
+  const QString key = st->slabs[slab_].key();
+  SlabStatus status = st->review->status(key);
+  status.status = QStringLiteral("reviewed");
+  status.reviewer = reviewer_;
+  status.time = QDateTime::currentDateTime().toString(Qt::ISODate);
+  st->review->set_status(key, status);
+  save_review();
+  refresh_tree(video_);
+  const int n = static_cast<int>(st->slabs.size());
+  for (int i = 1; i <= n; ++i) {  // the next unreviewed slab after this one (wrapping)
+    const int s = (slab_ + i) % n;
+    if (st->review->status(st->slabs[s].key()).status != QStringLiteral("reviewed") && tree_->accepts(video_, s)) {
+      select_slab(video_, s);
+      return;
+    }
+  }
+  refresh_panel();
+  statusBar()->showMessage(QStringLiteral("Every slab of %1 is reviewed.").arg(video()->name), 6000);
+}
+
+void MainWindow::flag_slab() {
+  VideoState* st = state();
+  if (!st || slab_ < 0 || !require_editable()) return;
+  const QString key = st->slabs[slab_].key();
+  SlabStatus status = st->review->status(key);
+  FlagDialog dlg(status.comment, this);
+  if (!dlg.exec()) return;
+  status.flagged = dlg.flagged();
+  status.comment = dlg.flagged() ? dlg.comment() : QString();
+  status.reviewer = reviewer_;
+  status.time = QDateTime::currentDateTime().toString(Qt::ISODate);
+  st->review->set_status(key, status);
+  save_review();
+  refresh_tree(video_);
+  refresh_panel();
+}
+
+void MainWindow::apply_edits(const JointEdits& edits, const QString& text) {
+  VideoState* st = state();
+  if (!st || !require_editable()) return;
+  const int v = video_;
+  st->joint_undo->push(new JointEditCommand(st->edits, edits, text, [this, v](const JointEdits& e) {
+    if (v != video_) select_slab(v, 0);
+    set_edits(e);
+  }));
+  update_enabled();
+}
+
+void MainWindow::set_edits(const JointEdits& edits) {
+  VideoState* st = state();
+  const Video* vid = video();
+  if (!st || !vid) return;
+  const QString old_key = slab_ >= 0 && slab_ < static_cast<int>(st->slabs.size()) ? st->slabs[slab_].key() : QString();
+  st->edits = edits;
+  recompute(video_);
+  QSet<QString> live;
+  for (const SlabDef& s : st->slabs) live.insert(s.key());
+  st->review->set_edits(edits, live, reviewer_);
+  st->new_images.clear();  // re-rendered on save
+  // stay on the edited slab: the slab that kept the old slab's near joint (or far joint) in place, preferring one
+  // that covers the viewed frame; else any slab covering the frame
+  const QString old_near = old_key.section(QLatin1Char('|'), 0, 0), old_far = old_key.section(QLatin1Char('|'), 1, 1);
+  const int p = vid->processed(frame_);
+  int pick = -1, best = -1;
+  for (int i = 0; i < static_cast<int>(st->slabs.size()); ++i) {
+    const SlabDef& s = st->slabs[i];
+    const bool covers = s.entrance_frame <= p && p <= s.exit_frame;
+    const bool kept = !old_key.isEmpty() && (s.near == old_near || s.far == old_far);
+    const int score = (kept ? 2 : 0) + (covers ? 1 : 0);
+    if (score > best && score > 0) pick = i, best = score;
+  }
+  if (pick < 0) pick = std::clamp(slab_, 0, static_cast<int>(st->slabs.size()) - 1);
+  slab_ = -1;
+  if (pick >= 0) select_slab(video_, pick);
+  save_review();
+  update_enabled();
+}
+
+void MainWindow::add_joint(const Line& line) {
+  VideoState* st = state();
+  if (!st || frame_ < 0 || !require_editable()) return;
+  JointEdits e = st->edits;
+  const QString key = QStringLiteral("M%1").arg(e.next_manual++);
+  e.manual.push_back({key, {{video()->processed(frame_), line}}});
+  set_tool(Tool::Select);
+  apply_edits(e, QStringLiteral("Add joint %1").arg(key));
+  statusBar()->showMessage(QStringLiteral("Joint %1 added. Ctrl+Alt+Z undoes it.").arg(key), 6000);
+}
+
+void MainWindow::move_joint(const QString& key, const Line& line) {
+  VideoState* st = state();
+  if (!st || frame_ < 0 || !require_editable()) return;
+  JointEdits e = st->edits;
+  const int p = video()->processed(frame_);
+  for (ManualJoint& m : e.manual) {
+    if (m.key != key) continue;
+    auto it = std::find_if(m.keys.begin(), m.keys.end(), [p](const Keyframe& k) { return k.frame == p; });
+    if (it != m.keys.end()) {
+      it->line = line;
+    } else {
+      m.keys.push_back({p, line});
+    }
+  }
+  apply_edits(e, QStringLiteral("Move joint %1").arg(key));
+}
+
+void MainWindow::delete_joint(const QString& key) {
+  VideoState* st = state();
+  if (!st || !require_editable()) return;
+  JointEdits e = st->edits;
+  if (key.startsWith(u'M')) {
+    e.manual.erase(std::remove_if(e.manual.begin(), e.manual.end(), [&](const ManualJoint& m) { return m.key == key; }),
+                   e.manual.end());
+  } else {
+    e.deleted.insert(key);
+  }
+  apply_edits(e, QStringLiteral("Delete joint %1").arg(key));
+}
+
+void MainWindow::same_joint(const QString& a, const QString& b) {
+  VideoState* st = state();
+  if (!st || !require_editable()) return;
+  JointEdits e = st->edits;
+  QStringList* group = nullptr;
+  for (QStringList& g : e.same) {
+    if (g.contains(a) || g.contains(b)) group = &g;
+  }
+  if (group) {
+    for (const QString& k : {a, b}) {
+      if (!group->contains(k)) group->append(k);
+    }
+  } else {
+    e.same.push_back({a, b});
+  }
+  apply_edits(e, QStringLiteral("%1 and %2 are one joint").arg(a, b));
+}
+
+void MainWindow::restore_fragment(int track) {
+  VideoState* st = state();
+  if (!st || !require_editable()) return;
+  JointEdits e = st->edits;
+  e.promoted.push_back(track);
+  apply_edits(e, QStringLiteral("Restore fragment %1").arg(track));
+}
+
+// "Count it?" after the reviewer adds a polygon (Add, SAM, paste) of a counted class
+void MainWindow::check_added_polygons() {
+  QString cls;
+  QSet<qint64> now;
+  for (const Polygon& p : canvas_->human()) {
+    now.insert(p.uid);
+    if (!known_uids_.contains(p.uid) &&
+        (p.source == kSourceAdded || p.source == kSourceSam || p.source == kSourcePasted) && class_get(p.cls).counted)
+      cls = class_get(p.cls).name;
+  }
+  known_uids_ = now;
+  if (!cls.isEmpty()) panel_->show_count_prompt(cls);
 }
 
 // ---- settings / about -----------------------------------------------------------------------------------------
