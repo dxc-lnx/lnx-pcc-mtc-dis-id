@@ -13,6 +13,7 @@ from . import legacy_tracking as lt
 from .config import DISTRESS_COLUMNS, PipelineConfig
 from .counting import count_slab_distresses
 from .gps import GpsTrack, load_track
+from .joint_run import GPS_CSV, JointRecorder, write_gps_csv, write_joint_csvs
 from .labels import LabelWriter
 from .overlay import Annotator, BestFrameKeeper, display_size, write_jpeg
 from .tracking import SlabTracker
@@ -39,13 +40,17 @@ class _CsvRows:
         return None if processed_index is None else processed_index * self.cfg.frame_stride
 
     def add(self, slab: lt.Slab, overlay_rel: str) -> None:
-        f_in, f_out = self.to_video_frame(slab.entry_frame), self.to_video_frame(slab.exit_frame)
+        self.add_values(slab.slab_id, slab.entry_frame, slab.exit_frame, slab.distresses, overlay_rel)
+
+    def add_values(self, slab_id, entry_frame, exit_frame, distresses: list[dict], overlay_rel: str) -> None:
+        """One slabs.csv row; entry/exit are processed-frame indices."""
+        f_in, f_out = self.to_video_frame(entry_frame), self.to_video_frame(exit_frame)
         t_in = None if f_in is None else f_in / self.fps
         t_out = None if f_out is None else f_out / self.fps
         p_in = self.track.at(t_in) if t_in is not None else None
         p_out = self.track.at(t_out) if t_out is not None else None
         row = {
-            'video': self.video_name, 'slab_id': slab.slab_id,
+            'video': self.video_name, 'slab_id': slab_id,
             'entrance_frame': f_in, 'exit_frame': f_out,
             'entrance_time_s': '' if t_in is None else f'{t_in:.3f}',
             'exit_time_s': '' if t_out is None else f'{t_out:.3f}',
@@ -53,10 +58,10 @@ class _CsvRows:
             'exit_lat': _fmt_coord(p_out[0] if p_out else None), 'exit_lon': _fmt_coord(p_out[1] if p_out else None),
             'overlay_image': overlay_rel,
         }
-        counts = count_slab_distresses(slab.distresses, self.cfg)
+        counts = count_slab_distresses(distresses, self.cfg)
         extra = set(counts) - set(DISTRESS_COLUMNS)
         if extra:
-            log.warning("Slab %s has classes outside the CSV columns: %s", slab.slab_id, sorted(extra))
+            log.warning("Slab %s has classes outside the CSV columns: %s", slab_id, sorted(extra))
         row.update({k: counts.get(k, 0) for k in DISTRESS_COLUMNS})
         self.rows.append(row)
 
@@ -95,11 +100,13 @@ def process_video(video: str | Path, out_dir: str | Path, cfg: PipelineConfig, *
     track = load_track(video, gps_source)
     log.info("GPS: %d samples from %s", len(track), track.source or '-')
     detector = detector or Detector(cfg, fps, device=device)
-    tracker = SlabTracker(cfg)
+    joint_mode = cfg.slab_mode == 'joints'
+    tracker = None if joint_mode else SlabTracker(cfg)
+    recorder = JointRecorder(keep_polygons=cfg.save_overlays) if joint_mode else None
     rows = _CsvRows(video.name, fps, cfg, track)
     need_annot = show or save_video or cfg.save_overlays
     annotator = Annotator() if need_annot else None
-    keeper = BestFrameKeeper(center_y=cfg.imgsz / 2) if cfg.save_overlays else None
+    keeper = BestFrameKeeper(center_y=cfg.imgsz / 2) if cfg.save_overlays and not joint_mode else None
     disp_w, disp_h = display_size(cfg, orig_w, orig_h)
     writer = None
     if save_video:
@@ -139,13 +146,16 @@ def process_video(video: str | Path, out_dir: str | Path, cfg: PipelineConfig, *
             continue   # v7 skipped unreadable frames
         processed = video_frame // cfg.frame_stride
         fd = detector(frame, processed)
-        for slab in tracker.step(fd, processed):
-            finish(slab)
+        if joint_mode:
+            recorder.add(fd, processed)
+        else:
+            for slab in tracker.step(fd, processed):
+                finish(slab)
         if labels is not None:
-            labels.write(fd, processed, video_frame, tracker.active_slabs())
+            labels.write(fd, processed, video_frame, [] if joint_mode else tracker.active_slabs())
 
-        if need_annot:
-            active = tracker.active_slabs()
+        if need_annot and (show or save_video or not joint_mode):
+            active = [] if joint_mode else tracker.active_slabs()
             wanted = keeper.wants(active) if keeper is not None else []
             if show or save_video or wanted:
                 img = annotator(fd.roi_frame, fd.detections, fd.labels, active, rows.to_video_frame(processed))
@@ -166,7 +176,14 @@ def process_video(video: str | Path, out_dir: str | Path, cfg: PipelineConfig, *
     if show:
         cv2.destroyAllWindows()
 
-    if cfg.flush_active_at_end and processed >= 0:
+    if joint_mode:
+        result = recorder.finish(cfg)
+        log.info("Joints: %d (fragments: %d), slabs: %d", len(result.joints), len(result.fragments), len(result.slabs))
+        for s in result.slabs:
+            rows.add_values(s.slab_id, s.entrance_frame, s.exit_frame, result.distresses[s.slab_id], '')
+        write_joint_csvs(out_dir, result, cfg.frame_stride)
+        write_gps_csv(out_dir / GPS_CSV, processed + 1, cfg.frame_stride, fps, track)
+    elif cfg.flush_active_at_end and processed >= 0:
         flushed = tracker.flush(processed)
         log.info("End of video: %d active slab(s) written", len(flushed))
         for slab in flushed:
@@ -182,7 +199,7 @@ def process_video(video: str | Path, out_dir: str | Path, cfg: PipelineConfig, *
     meta = {
         'video': str(video), 'frames': total, 'fps': fps, 'frame_stride': cfg.frame_stride,
         'processed_fps': fps / cfg.frame_stride, 'processed_frames': processed + 1,
-        'stopped_early': stopped, 'slabs': len(rows.rows), 'gps_source': track.source, 'gps_samples': len(track),
+        'stopped_early': stopped, 'slab_mode': cfg.slab_mode, 'slabs': len(rows.rows), 'gps_source': track.source, 'gps_samples': len(track),
         'labels_written': labels.images_written if labels is not None else None,
         'seconds': round(time.time() - t0, 1), 'config': base_cfg.to_dict(), 'resolved_config': cfg.to_dict(),
     }
