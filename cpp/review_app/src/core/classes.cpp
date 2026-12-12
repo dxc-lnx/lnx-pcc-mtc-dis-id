@@ -1,0 +1,55 @@
+#include "core/classes.h"
+
+namespace dr {
+
+const std::vector<PccClass>& pcc_classes() {
+  // Severity shades: H dark, M mid, L light (my call; display only)
+  static const std::vector<PccClass> classes = {
+      {0, QStringLiteral("Corner_break-H"), QColor(200, 120, 0), true},
+      {1, QStringLiteral("Corner_break-L"), QColor(255, 210, 120), true},
+      {2, QStringLiteral("Corner_break-M"), QColor(240, 165, 40), true},
+      {3, QStringLiteral("Linear_cracking-H"), QColor(0, 120, 120), true},
+      {4, QStringLiteral("Linear_cracking-L"), QColor(130, 230, 220), true},
+      {5, QStringLiteral("Linear_cracking-M"), QColor(30, 190, 180), true},
+      {6, QStringLiteral("Longitudinal_joint-Left"), QColor(0xe8, 0x77, 0x5a), false},
+      {7, QStringLiteral("Longitudinal_joint-Right"), QColor(0xe0, 0xe0, 0xe0), false},
+      {8, QStringLiteral("Patch-H"), QColor(110, 40, 200), true},
+      {9, QStringLiteral("Patch-L"), QColor(205, 175, 255), true},
+      {10, QStringLiteral("Patch-M"), QColor(160, 110, 245), true},
+      {11, QStringLiteral("Piece"), QColor(190, 190, 205), true},
+      {12, QStringLiteral("Scaling-H"), QColor(210, 80, 0), true},
+      {13, QStringLiteral("Scaling-L"), QColor(255, 190, 140), true},
+      {14, QStringLiteral("Scaling-M"), QColor(250, 135, 50), true},
+      {15, QStringLiteral("Spalling-H"), QColor(190, 0, 20), true},
+      {16, QStringLiteral("Spalling-L"), QColor(255, 140, 150), true},
+      {17, QStringLiteral("Spalling-M"), QColor(240, 50, 70), true},
+      {18, QStringLiteral("Transverse_joint"), QColor(0xff, 0xd4, 0x00), false},
+  };
+  return classes;
+}
+
+PccClass class_get(int id) {
+  const auto& all = pcc_classes();
+  if (id >= 0 && id < static_cast<int>(all.size())) return all[id];
+  return {id, QStringLiteral("class %1").arg(id), QColor(150, 150, 150), false};
+}
+
+int class_id_by_name(const QString& name) {
+  for (const auto& c : pcc_classes()) {
+    if (c.name == name) return c.id;
+  }
+  return -1;
+}
+
+const QStringList& counted_columns() {
+  static const QStringList cols = [] {
+    QStringList out;
+    for (const auto& c : pcc_classes()) {
+      if (c.counted) out << c.name;
+    }
+    return out;
+  }();
+  return cols;
+}
+
+}  // namespace dr

@@ -223,3 +223,8 @@ __marimo__/
 
 *.pt
 >>>>>>> 63943fed7d7b9c28eba7d484886475bbdd2b2b67
+
+# PCC Review app (cpp/review_app): local Qt / ONNX Runtime links and SAM model files
+cpp/review_app/third_party/
+cpp/third_party/
+cpp/review_app/models/
