@@ -135,7 +135,8 @@ def write_joint_csvs(out_dir: Path, result: JointResult, stride: int) -> None:
 
 def write_frame_csvs(out_dir: Path, recorder: JointRecorder, stride: int) -> None:
     """distress_frames.csv (every distress detection) and lane_frames.csv (every longitudinal joint piece,
-    x = a*y + b over y_min..y_max), at every processed frame, so the review app gets the pipeline's counts."""
+    x = a*y + b over y_min..y_max, plus each side's innermost joint centroid x as side '<side>_centroid' in b),
+    at every processed frame, so the review app gets the pipeline's counts."""
     _write_csv(out_dir / DISTRESS_FRAMES_CSV, DISTRESS_FRAMES_COLUMNS, [
         {'video_frame': d.frame * stride, 'track_id': d.track_id, 'class': d.cls, 'x': _num(d.x), 'y': _num(d.y)}
         for d in recorder.distress_obs])
@@ -144,6 +145,10 @@ def write_frame_csvs(out_dir: Path, recorder: JointRecorder, stride: int) -> Non
         for side, pieces in (('left', ln.left_pieces), ('right', ln.right_pieces)):
             rows += [{'video_frame': ln.frame * stride, 'side': side, 'a': _num(a), 'b': _num(b),
                       'y_min': _num(y0), 'y_max': _num(y1)} for a, b, y0, y1 in pieces]
+        for side, x in (('left_centroid', ln.left_x), ('right_centroid', ln.right_x)):   # lane_bounds' fallback
+            if x is not None:
+                rows.append({'video_frame': ln.frame * stride, 'side': side, 'a': '', 'b': _num(x),
+                             'y_min': '', 'y_max': ''})
     _write_csv(out_dir / LANE_FRAMES_CSV, LANE_FRAMES_COLUMNS, rows)
 
 

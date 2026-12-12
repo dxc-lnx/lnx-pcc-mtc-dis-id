@@ -67,6 +67,7 @@ add_library(dr_core STATIC
   src/core/geometry.cpp
   src/core/polygon_ops.cpp
   src/core/compare.cpp
+  src/core/project.cpp
 )
 target_include_directories(dr_core PUBLIC src)
 target_link_libraries(dr_core PUBLIC Qt6::Core Qt6::Gui ${OpenCV_LIBS})
@@ -192,7 +193,7 @@ if(DR_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests")  # tests/ is g
   set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(googletest)
   enable_testing()
-  add_executable(dr_tests tests/test_core.cpp tests/test_sam.cpp)
+  add_executable(dr_tests tests/test_core.cpp tests/test_sam.cpp tests/test_pcc.cpp)
   target_link_libraries(dr_tests PRIVATE dr_sam GTest::gtest_main)
   target_compile_definitions(dr_tests PRIVATE DR_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../..")
   if(WIN32)
