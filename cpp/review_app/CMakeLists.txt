@@ -68,6 +68,7 @@ add_library(dr_core STATIC
   src/core/polygon_ops.cpp
   src/core/compare.cpp
   src/core/project.cpp
+  src/core/joints.cpp
 )
 target_include_directories(dr_core PUBLIC src)
 target_link_libraries(dr_core PUBLIC Qt6::Core Qt6::Gui ${OpenCV_LIBS})
