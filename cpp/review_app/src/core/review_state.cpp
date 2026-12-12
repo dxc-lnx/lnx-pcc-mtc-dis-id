@@ -40,6 +40,10 @@ ReviewState::ReviewState(const QString& video_dir, int stride) : dir_(video_dir)
 }
 
 QString ReviewState::status_path() const { return QDir(dir_).filePath(QStringLiteral("review/review_status.json")); }
+bool ReviewState::empty() const {
+  return slabs_.isEmpty() && frames_.isEmpty() && edits_ == JointEdits{} && log_.empty();
+}
+
 QString ReviewState::joints_path() const { return QDir(dir_).filePath(QStringLiteral("review/joints_reviewed.json")); }
 
 void ReviewState::load() {

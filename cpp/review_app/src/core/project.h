@@ -97,6 +97,10 @@ struct ProjectEntry {
   QString error;
 };
 
+// The exported frames (video frames) to show for a slab spanning video frames lo..hi: those in the range, or
+// when there are none (a short slab, --label-every > 1) the nearest one (ties: the lower) and a `note` saying so.
+std::vector<int> slab_frames(const std::vector<int>& frames, int lo, int hi, QString* note);
+
 // Every subfolder of `root` with a slabs.csv (or `root` itself when it has one), sorted by name.
 std::vector<ProjectEntry> open_project(const QString& root);
 

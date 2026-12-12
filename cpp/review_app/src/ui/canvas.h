@@ -6,6 +6,7 @@
 // simpler than per-operation commands.
 #pragma once
 
+#include "core/joints.h"
 #include "core/label_io.h"
 #include "core/polygon_ops.h"
 #include "sam/sam_geometry.h"
@@ -61,6 +62,9 @@ class Canvas : public QGraphicsView {
   void rebuild();
   // Left (AI) pane of the split view: which reviewed polygons to compare against (null = none).
   void set_compare_human(const Polygons* human);
+
+  // Transverse joint lines over the frame (image px); replaced on every call, cleared by load()
+  void set_joint_lines(const std::vector<JointDraw>& lines);
 
   // Mirrored cursor (split view)
   void show_ghost_cursor(double x, double y);
@@ -224,6 +228,7 @@ class Canvas : public QGraphicsView {
   int fill_alpha_ = 60;
   const Polygons* compare_human_ = nullptr;  // set on the AI pane of the split view
   QGraphicsPathItem* ghost_ = nullptr;
+  std::vector<QGraphicsItem*> joint_items_;
   bool show_labels_ = true;
   QSet<int> hidden_classes_;
   QSet<qint64> hidden_uids_;  // human-layer polygons hidden one by one

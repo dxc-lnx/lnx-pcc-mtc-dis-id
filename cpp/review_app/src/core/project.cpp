@@ -167,6 +167,22 @@ std::unique_ptr<Video> load_video(const QString& dir) {
   return v;
 }
 
+std::vector<int> slab_frames(const std::vector<int>& frames, int lo, int hi, QString* note) {
+  if (note) note->clear();
+  std::vector<int> out;
+  for (int f : frames) {
+    if (lo <= f && f <= hi) out.push_back(f);
+  }
+  if (!out.empty() || frames.empty()) return out;
+  int best = frames.front();
+  for (int f : frames) {
+    const int d = f < lo ? lo - f : f - hi, bd = best < lo ? lo - best : best - hi;
+    if (d < bd) best = f;
+  }
+  if (note) *note = QStringLiteral("No exported frame in this slab (frames %1-%2); showing frame %3.").arg(lo).arg(hi).arg(best);
+  return {best};
+}
+
 std::vector<ProjectEntry> open_project(const QString& root) {
   QStringList dirs;
   if (QFileInfo::exists(QDir(root).filePath(QStringLiteral("slabs.csv")))) {

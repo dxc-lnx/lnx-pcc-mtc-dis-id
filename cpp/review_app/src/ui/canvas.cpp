@@ -141,6 +141,7 @@ void Canvas::load(const QString& image_path, const NormScaleFn& scale_fn, Polygo
   rebuilding_ = false;
   draft_item_ = nullptr;
   ghost_ = nullptr;
+  joint_items_.clear();
   sam_items_.clear();
   sam_preview_ = nullptr;
   sam_outline_ = nullptr;
@@ -189,6 +190,43 @@ void Canvas::load(const QString& image_path, const NormScaleFn& scale_fn, Polygo
 QPixmap Canvas::pixmap() const { return pixmap_item_ ? pixmap_item_->pixmap() : QPixmap(); }
 
 // ---- rendering -------------------------------------------------------------------------------------
+
+void Canvas::set_joint_lines(const std::vector<JointDraw>& lines) {
+  for (QGraphicsItem* it : joint_items_) {
+    scene()->removeItem(it);
+    delete it;
+  }
+  joint_items_.clear();
+  if (!pixmap_item_) return;
+  const double w = img_size_.width(), h = img_size_.height();
+  for (const JointDraw& j : lines) {
+    const QColor color = j.on_slab ? QColor(255, 220, 0) : QColor(210, 210, 210);
+    QPen pen(color, j.on_slab ? 3.0 : 1.5);
+    pen.setCosmetic(true);
+    if (j.how == QStringLiteral("estimated")) pen.setStyle(Qt::DashLine);
+    auto* line = scene()->addLine(QLineF(j.line.xl, j.line.yl, j.line.xr, j.line.yr), pen);
+    line->setZValue(5);
+    line->setAcceptedMouseButtons(Qt::NoButton);
+    line->setToolTip(QStringLiteral("Joint %1 (%2)").arg(j.key, j.how));
+    joint_items_.push_back(line);
+    auto* label = new QGraphicsSimpleTextItem(j.how == QStringLiteral("estimated") ? j.key + QStringLiteral(" (est.)") : j.key);
+    label->setBrush(color);
+    QFont f = label->font();
+    f.setBold(true);
+    label->setFont(f);
+    label->setFlag(QGraphicsItem::ItemIgnoresTransformations);
+    label->setAcceptedMouseButtons(Qt::NoButton);
+    label->setZValue(6);
+    // left end of the line, kept inside the image; above the line (below it on the top row)
+    const QPointF at(std::clamp(std::min(j.line.xl, j.line.xr), 0.0, std::max(0.0, w - 1)),
+                     std::clamp(j.line.yl, 0.0, std::max(0.0, h - 1)));
+    label->setPos(at);
+    const double th = label->boundingRect().height();
+    label->setTransform(QTransform::fromTranslate(2, at.y() < th ? 2 : -th - 2));
+    scene()->addItem(label);
+    joint_items_.push_back(label);
+  }
+}
 
 void Canvas::clear_polygon_items() {
   for (PolygonItem* item : std::as_const(items_)) {

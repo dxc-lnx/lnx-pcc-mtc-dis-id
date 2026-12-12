@@ -41,6 +41,7 @@ class ReviewState {
   QSet<int> edited_frames() const { return frames_; }
   const std::vector<LogEntry>& log() const { return log_; }
   QString status_path() const;
+  bool empty() const;  // nothing reviewed, adjusted, edited or flagged yet
   QString joints_path() const;
 
   // New joint edits; slabs whose key is not in `live_slab_keys` lose their status and adjustments (logged).

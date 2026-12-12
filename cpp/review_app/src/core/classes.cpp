@@ -23,7 +23,7 @@ const std::vector<PccClass>& pcc_classes() {
       {15, QStringLiteral("Spalling-H"), QColor(190, 0, 20), true},
       {16, QStringLiteral("Spalling-L"), QColor(255, 140, 150), true},
       {17, QStringLiteral("Spalling-M"), QColor(240, 50, 70), true},
-      {18, QStringLiteral("Transverse_joint"), QColor(0xff, 0xd4, 0x00), false},
+      {18, QStringLiteral("Transverse_joint"), QColor(225, 80, 225), false},  // magenta: joint lines are yellow
   };
   return classes;
 }
