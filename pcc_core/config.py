@@ -50,6 +50,10 @@ class PipelineConfig:
     similar_x_limit_px: int = 20
     similar_y_limit_px: int = 20
     min_num_frames_for_distress: int = 7
+    # Slab division: 'joints' = slab between two consecutive transverse joints (joints.py);
+    # 'tracker' = the v7 slab tracker (legacy_tracking.py)
+    slab_mode: str = 'joints'
+    min_joint_frames: int = 7              # joint tracks seen on <= this many frames are fragments
     # Behaviour switches. Defaults are the fixed behaviour; set both to reproduce v7 exactly.
     legacy_dedupe_y_bug: bool = False      # v7 compared y against x when de-duplicating
     flush_active_at_end: bool = True       # v7 dropped slabs still active at end of video
@@ -62,7 +66,8 @@ class PipelineConfig:
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
 
     # Thresholds that count frames and therefore scale with the processed frame rate
-    FRAME_THRESHOLDS = ('max_misses', 'max_jt_misses', 'max_distress_misses', 'min_num_frames_for_distress')
+    FRAME_THRESHOLDS = ('max_misses', 'max_jt_misses', 'max_distress_misses', 'min_num_frames_for_distress',
+                        'min_joint_frames')
 
     def stride_for(self, video_fps: float) -> int:
         if self.frame_stride == 'auto':
@@ -117,6 +122,8 @@ def load_config(path: str | Path | None = None, **overrides) -> PipelineConfig:
     if int(cfg.label_every) < 1:
         raise ValueError("label_every must be an integer >= 1")
     cfg.label_every = int(cfg.label_every)
+    if cfg.slab_mode not in ('joints', 'tracker'):
+        raise ValueError(f"slab_mode must be 'joints' or 'tracker', got {cfg.slab_mode!r}")
     if cfg.target_fps <= 0 or cfg.reference_fps <= 0:
         raise ValueError("target_fps and reference_fps must be > 0")
     return cfg

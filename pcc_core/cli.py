@@ -134,7 +134,7 @@ def cmd_run(args) -> int:
         return 2
 
     cfg_kwargs = dict(config=args.config, weights=args.weights, frame_stride=args.frame_stride,
-                      target_fps=args.target_fps,
+                      target_fps=args.target_fps, slab_mode=args.slab_mode,
                       save_overlays=False if args.no_overlays else None,
                       save_labels=True if args.save_labels else None, label_every=args.label_every,
                       label_skip_empty=True if args.skip_empty else None)
@@ -143,7 +143,9 @@ def cmd_run(args) -> int:
     cfg = load_config(cfg_kwargs['config'], **{k: v for k, v in cfg_kwargs.items() if k != 'config'})  # fail fast
 
     def done(v: Path) -> bool:   # a finished video is redone if labels are now wanted but were not exported
-        return (dirs[v] / 'slabs.csv').exists() and (not cfg.save_labels or (dirs[v] / 'labels' / 'detections.csv').exists())
+        return ((dirs[v] / 'slabs.csv').exists()
+                and (not cfg.save_labels or (dirs[v] / 'labels' / 'detections.csv').exists())
+                and (cfg.slab_mode != 'joints' or (dirs[v] / 'joints.csv').exists()))
 
     todo = [v for v in videos if args.force or not done(v)]
     skipped = len(videos) - len(todo)
@@ -213,6 +215,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument('--target-fps', type=float, help='processing rate used by --frame-stride auto (config default: 30)')
     r.add_argument('--gpus', default='0', help="comma-separated GPU ids, or 'cpu' (default: 0)")
     r.add_argument('--jobs-per-gpu', type=int, default=1, help='videos processed in parallel per GPU (default: 1)')
+    r.add_argument('--slab-mode', choices=['joints', 'tracker'],
+                   help='how slabs are divided: joints (between transverse joints) or tracker (v7) (config default: joints)')
     r.add_argument('--no-overlays', action='store_true', help='do not save per-slab overlay images')
     r.add_argument('--save-labels', action='store_true',
                    help='also export model-input frames + YOLO-seg labels to <video>/labels/ (for review/retraining)')

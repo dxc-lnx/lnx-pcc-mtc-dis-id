@@ -13,10 +13,15 @@ target_fps: 30
 reference_fps: 30        # the frame-count thresholds below are defined at this rate and scaled to the
                          # processed rate, so they keep the same duration in seconds at any fps
 
+# Slab division: joints = a slab is the span between two consecutive transverse joints;
+# tracker = the v7 slab tracker (reproduces the old output)
+slab_mode: joints
+
 # Lifetimes (frames at reference_fps)
 max_misses: 15           # slab retired after this many frames without any of its joints
 max_jt_misses: 8         # joint dropped from a slab after this many missing frames
 max_distress_misses: 7   # distress track released after this many missing frames
+min_joint_frames: 7      # transverse joint tracks seen on <= this many frames are ignored (fragments)
 
 # Per-slab distress counting
 similar_x_limit_px: 20         # same-class distresses closer than this (x and y) count once
@@ -33,7 +38,7 @@ overlay_width: 1280
 
 # Training-data export (also --save-labels / --label-every / --skip-empty)
 save_labels: false       # write <video>/labels/: images/ (model-input frames), labels/ (YOLO-seg), data.yaml, detections.csv
-label_every: 1           # keep every Nth processed frame
+label_every: 3           # keep every Nth processed frame (3 = ~10 fps, enough for review)
 label_skip_empty: false  # skip frames with no detections (default keeps them as background examples)
 
 tracker:   # supervision ByteTrack
