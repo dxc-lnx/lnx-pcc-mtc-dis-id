@@ -1,0 +1,60 @@
+2025-12-14 12:56:28 - 
+Training started at: 2025-12-14 12:56:28
+2025-12-14 12:56:28 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2025-12-14 12:56:28 - Using data config: data/segment_v16/data.yaml
+2025-12-14 16:53:42 - Completed at 2025-12-14 16:53:42, duration 3.95h, saved to /home/dxcheng/pcc-mtc-dis-id/segment_runs/train
+2026-03-26 12:05:47 - 
+Training started at: 2026-03-26 12:05:47
+2026-03-26 12:05:47 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-03-26 12:05:47 - Using data config: data/segment_v17/data.yaml
+2026-03-28 13:29:54 - Completed at 2026-03-28 13:29:54, duration 49.40h, saved to /home/dxcheng/pcc-mtc-dis-id/segment_runs/train
+2026-03-29 16:31:26 - 
+Training started at: 2026-03-29 16:31:26
+2026-03-29 16:31:26 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-03-29 16:31:26 - Using data config: data/segment_v17/data.yaml
+2026-03-31 16:57:51 - 
+Training started at: 2026-03-31 16:57:51
+2026-03-31 16:57:51 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-03-31 16:57:51 - Using data config: data/segment_v17/data.yaml
+2026-04-02 10:36:31 - Completed at 2026-04-02 10:36:31, duration 41.64h, saved to /home/dxcheng/pcc-mtc-dis-id/segment_runs/train
+2026-04-10 21:03:01 - 
+Training started at: 2026-04-10 21:03:01
+2026-04-10 21:03:01 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-10 21:03:01 - Using data config: data/segment_v17/data.yaml
+2026-04-10 21:21:54 - 
+Training started at: 2026-04-10 21:21:54
+2026-04-10 21:21:54 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-10 21:21:54 - Using data config: data/segment_v17/data.yaml
+2026-04-10 21:27:49 - 
+Training started at: 2026-04-10 21:27:49
+2026-04-10 21:27:49 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-10 21:27:49 - Using data config: data/segment_v17/data.yaml
+2026-04-10 23:56:28 - 
+Training started at: 2026-04-10 23:56:28
+2026-04-10 23:56:28 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-10 23:56:28 - Using data config: data/segment_v17/data.yaml
+2026-04-10 23:57:55 - 
+Training started at: 2026-04-10 23:57:55
+2026-04-10 23:57:55 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-10 23:57:55 - Using data config: data/segment_v18/data.yaml
+2026-04-11 00:02:08 - 
+Training started at: 2026-04-11 00:02:08
+2026-04-11 00:02:08 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-11 00:02:08 - Using data config: data/segment_v18/data.yaml
+2026-04-11 00:04:29 - 
+Training started at: 2026-04-11 00:04:29
+2026-04-11 00:04:29 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-11 00:04:29 - Using data config: data/segment_v18/data.yaml
+2026-04-14 12:12:40 - 
+Training started at: 2026-04-14 12:12:40
+2026-04-14 12:12:40 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-14 12:12:40 - Using data config: data/segment_v17/data.yaml
+2026-04-14 12:18:07 - 
+Training started at: 2026-04-14 12:18:07
+2026-04-14 12:18:07 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-14 12:18:07 - Using data config: data/segment_v17/data.yaml
+2026-04-14 12:25:40 - 
+Training started at: 2026-04-14 12:25:40
+2026-04-14 12:25:40 - Base results directory: /home/dxcheng/pcc-mtc-dis-id/segment_runs
+2026-04-14 12:25:40 - Using data config: data/segment_v17/data.yaml
+2026-04-15 12:28:54 - Completed at 2026-04-15 12:28:54, duration 24.05h, saved to /home/dxcheng/pcc-mtc-dis-id/segment_runs/train3

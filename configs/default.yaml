@@ -1,0 +1,43 @@
+# pcc_core default configuration. Values match record_distresses_v7_yolo.py unless noted.
+weights: segment_runs/train-61_20260402/weights/best.pt
+
+# Frame preprocessing: resize to pre_resize x pre_resize, keep rows [:roi_y_limit] (drops the car hood),
+# resize to imgsz x imgsz for the model.
+pre_resize: 640
+roi_y_limit: 580
+imgsz: 640
+agnostic_nms: true
+# Frame rate: videos can be 30, 60, 120 fps, ... (read from each file).
+frame_stride: auto       # auto = every round(fps / target_fps)-th frame (120 fps -> 4, 30 fps -> 1); or an integer
+target_fps: 30
+reference_fps: 30        # the frame-count thresholds below are defined at this rate and scaled to the
+                         # processed rate, so they keep the same duration in seconds at any fps
+
+# Lifetimes (frames at reference_fps)
+max_misses: 15           # slab retired after this many frames without any of its joints
+max_jt_misses: 8         # joint dropped from a slab after this many missing frames
+max_distress_misses: 7   # distress track released after this many missing frames
+
+# Per-slab distress counting
+similar_x_limit_px: 20         # same-class distresses closer than this (x and y) count once
+similar_y_limit_px: 20
+min_num_frames_for_distress: 7 # distresses seen for <= this many frames (at reference_fps) are ignored
+
+# Fixes relative to v7 (set legacy_dedupe_y_bug: true and flush_active_at_end: false to reproduce v7 exactly)
+legacy_dedupe_y_bug: false
+flush_active_at_end: true
+
+# Outputs
+save_overlays: true
+overlay_width: 1280
+
+# Training-data export (also --save-labels / --label-every / --skip-empty)
+save_labels: false       # write <video>/labels/: images/ (model-input frames), labels/ (YOLO-seg), data.yaml, detections.csv
+label_every: 1           # keep every Nth processed frame
+label_skip_empty: false  # skip frames with no detections (default keeps them as background examples)
+
+tracker:   # supervision ByteTrack
+  track_activation_threshold: 0.5
+  minimum_consecutive_frames: 1
+  lost_track_buffer: 200
+  minimum_matching_threshold: 0.9

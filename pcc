@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Shortcut for the PCC processing app: ./pcc run -i <video or folder> [options]   (./pcc run --help)
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ ! -x "$DIR/venv/bin/python" ]; then
+  echo "venv not found in $DIR. Run 'make build' first." >&2
+  exit 1
+fi
+exec "$DIR/venv/bin/python" -m pcc_core "$@"
