@@ -69,6 +69,7 @@ add_library(dr_core STATIC
   src/core/compare.cpp
   src/core/project.cpp
   src/core/joints.cpp
+  src/core/review_state.cpp
 )
 target_include_directories(dr_core PUBLIC src)
 target_link_libraries(dr_core PUBLIC Qt6::Core Qt6::Gui ${OpenCV_LIBS})

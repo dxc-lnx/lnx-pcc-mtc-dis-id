@@ -64,6 +64,10 @@ Records read_records(const Store& store);
 // Stores max(existing, d) in both places. Never lowers the stored date.
 void record_seen(const Store& store, const QDate& d);
 
+// Newest review date in the given review_status.json files (their slab "time" fields and file modification
+// times). Invalid date if there are none.
+QDate newest_review_date(const QStringList& status_files);
+
 // Reads the records, evaluates, and on success records today. `extra_evidence`: e.g. a session's
 // newest review date.
 Result check(const Store& store, const Config& cfg, const QDate& extra_evidence = QDate());

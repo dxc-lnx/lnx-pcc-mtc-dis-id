@@ -6,6 +6,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMessageAuthenticationCode>
 #include <QSaveFile>
 #include <QSettings>
@@ -194,6 +196,22 @@ QString message(const Result& r, const Config& cfg) {
       break;
   }
   return exp.isEmpty() ? QStringLiteral("This version does not expire.") : QStringLiteral("Valid until %1.").arg(exp);
+}
+
+QDate newest_review_date(const QStringList& status_files) {
+  QDate newest;
+  for (const QString& path : status_files) {
+    if (!QFileInfo::exists(path)) continue;
+    newest = later(newest, QFileInfo(path).lastModified().date());
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) continue;
+    const QJsonObject slabs = QJsonDocument::fromJson(f.readAll()).object().value("slabs").toObject();
+    for (auto it = slabs.begin(); it != slabs.end(); ++it) {
+      const QDateTime t = QDateTime::fromString(it.value().toObject().value("time").toString(), Qt::ISODate);
+      if (t.isValid()) newest = later(newest, t.date());
+    }
+  }
+  return newest;
 }
 
 }  // namespace dr::expiry
