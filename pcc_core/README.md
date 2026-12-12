@@ -114,6 +114,23 @@ A slab is the stretch of road **between two consecutive transverse joints**. The
 
 ---
 
+## 4a. Review before delivery (PCC Review app)
+
+Reviewers check every slab in the **PCC Review** desktop app (Windows / macOS, `cpp/review_app/`, see its
+[README](../cpp/review_app/README.md) and install guides) before the client bundle is made:
+
+1. Process with labels: `./pcc run -i <videos> --save-labels` (or `make labels INPUT=...`), then put `output/<project>`
+   in the shared folder (Dropbox / OneDrive / network drive).
+2. Reviewers open `output/<project>` in PCC Review, slab by slab: add missed transverse joints (e.g. a slab over
+   30 ft), delete false ones, correct the per-slab counts (−/+), fix polygons with SAM / Polygon Delete, and mark
+   slabs reviewed. One person per video at a time; different videos at the same time.
+3. Their work is in `<video>/review/` (`slabs_reviewed.csv`, `review_status.json`, `joints_reviewed.json`, images of
+   new slabs, corrected labels). The AI's files are never changed.
+4. `make deliver PROJECT=<project>` ships the reviewed slabs for reviewed videos (section 4b).
+
+The app reads `joints.csv`, `joint_frames.csv`, `distress_frames.csv`, `lane_frames.csv` and `gps.csv`, so a video
+processed before these files existed needs `--force` once.
+
 ## 4b. Deliverables for clients
 
 After a run, copy a project's results into `deliverables/<project>/` with a Google Earth map:
