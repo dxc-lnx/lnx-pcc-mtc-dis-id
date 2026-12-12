@@ -39,6 +39,65 @@ def line_y(line: Line, x: float) -> float:
     return yl + (yr - yl) * (x - xl) / (xr - xl)
 
 
+LaneEdge = tuple[float, float]   # longitudinal joint as x = a*y + b (straight in the image)
+
+
+def fit_lane_edge(points_yx: np.ndarray) -> LaneEdge | None:
+    """Least-squares x = a*y + b through a longitudinal joint's skeleton points (rows of (y, x));
+    None with fewer than two distinct rows."""
+    pts = np.asarray(points_yx, float).reshape(-1, 2)
+    if len(pts) < 2 or np.ptp(pts[:, 0]) < 1:
+        return None
+    a, b = np.polyfit(pts[:, 0], pts[:, 1], 1)
+    return float(a), float(b)
+
+
+LanePiece = tuple[float, float, float, float]   # a, b of x = a*y + b, and the piece's y range (y_min, y_max)
+_MIN_PIECE_PX = 10   # shorter longitudinal joint pieces give unreliable slopes
+
+
+def lane_piece(points_yx: np.ndarray) -> LanePiece | None:
+    """One detected piece of a longitudinal joint as a line with its y range; None if under 10 px tall.
+    The model splits a longitudinal joint at each transverse joint, so a frame has several pieces per side."""
+    pts = np.asarray(points_yx, float).reshape(-1, 2)
+    if len(pts) < 2 or np.ptp(pts[:, 0]) < _MIN_PIECE_PX:
+        return None
+    a, b = fit_lane_edge(pts)
+    return a, b, float(pts[:, 0].min()), float(pts[:, 0].max())
+
+
+def edge_at(pieces: list[LanePiece], y: float, side: str) -> LaneEdge | None:
+    """Lane edge to use at height y: among the pieces whose y range covers y (10 px margin), the one nearest
+    the lane centre (largest x for side 'left', smallest for 'right'); if none covers y, the nearest piece."""
+    if not pieces:
+        return None
+    covering = [p for p in pieces if p[2] - _MIN_PIECE_PX <= y <= p[3] + _MIN_PIECE_PX]
+    if covering:
+        pick = max if side == 'left' else min
+        p = pick(covering, key=lambda p: p[0] * y + p[1])
+    else:
+        p = min(pieces, key=lambda p: min(abs(y - p[2]), abs(y - p[3])))
+    return p[0], p[1]
+
+
+def extend_to_lane(line: Line, left: LaneEdge | None, right: LaneEdge | None) -> Line:
+    """The joint line stretched (or cut) to meet the lane edges, so it crosses the whole slab. A side without
+    an edge, or one the line can't meet, keeps its own end."""
+    xl, yl, xr, yr = line
+    m = (yr - yl) / (xr - xl) if xr - xl >= 1 else 0.0
+    c = (yl + yr) / 2 - m * (xl + xr) / 2
+
+    def meet(edge: LaneEdge | None, x0: float) -> float:
+        if edge is None or abs(1 - edge[0] * m) < 1e-6:
+            return x0
+        return (edge[0] * c + edge[1]) / (1 - edge[0] * m)   # x = a*y + b with y = m*x + c
+
+    nl, nr = meet(left, xl), meet(right, xr)
+    if nl >= nr:
+        return line
+    return nl, m * nl + c, nr, m * nr + c
+
+
 @dataclass
 class JointObs:
     frame: int
@@ -215,6 +274,11 @@ class LaneObs:
     frame: int
     left_x: float | None    # inner edge of the lane from the longitudinal joints, when detected
     right_x: float | None
+    left_pieces: list[LanePiece] = field(default_factory=list)    # longitudinal joint pieces as lines
+    right_pieces: list[LanePiece] = field(default_factory=list)
+
+    def edges_at(self, y: float) -> tuple[LaneEdge | None, LaneEdge | None]:
+        return edge_at(self.left_pieces, y, 'left'), edge_at(self.right_pieces, y, 'right')
 
 
 def assign_distresses(joints: list[Joint], slabs: list[JointSlab], distress: list[DistressObs],

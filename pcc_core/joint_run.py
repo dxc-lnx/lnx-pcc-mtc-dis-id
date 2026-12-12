@@ -13,7 +13,7 @@ import numpy as np
 from .detect import FrameDetections
 from .gps import GpsTrack
 from .joints import (DistressObs, Joint, JointObs, JointSlab, LaneObs, assign_distresses, build_joints,
-                     build_slabs)
+                     build_slabs, extend_to_lane, lane_piece)
 from .labels import mask_to_polygon
 
 JOINTS_CSV = 'joints.csv'
@@ -32,6 +32,7 @@ class JointResult:
     distresses: dict[int, list[dict]]                 # slab_id -> distress dicts for count_slab_distresses
     obs: list[JointObs]                               # every transverse joint observation, fragments included
     polygons: dict[int, list[tuple[str, np.ndarray]]] = field(default_factory=dict)  # frame -> (class, poly px)
+    lanes: dict[int, LaneObs] = field(default_factory=dict)                          # frame -> lane edges
 
 
 class JointRecorder:
@@ -48,19 +49,22 @@ class JointRecorder:
     def add(self, fd: FrameDetections, processed: int) -> None:
         data = fd.data
         self.imgsz = fd.roi_frame.shape[1]
+        lefts = [c['center_x'] for c in data['Longitudinal_joint-Left']['centroids']]
+        rights = [c['center_x'] for c in data['Longitudinal_joint-Right']['centroids']]
+        lane = LaneObs(processed, float(max(lefts)) if lefts else None, float(min(rights)) if rights else None,
+                       _pieces(data['Longitudinal_joint-Left']), _pieces(data['Longitudinal_joint-Right']))
+        self.lane_obs.append(lane)
         for tj in data['Transverse_joint']:
             line = tj.get('line')
             if line is None:
                 y = float(tj['center_y'])
                 line = (0.0, y, float(self.imgsz), y)
-            self.joint_obs.append(JointObs(processed, int(tj['id']), tuple(float(v) for v in line)))
+            line = tuple(float(v) for v in line)
+            line = extend_to_lane(line, *lane.edges_at((line[1] + line[3]) / 2))   # across the whole slab
+            self.joint_obs.append(JointObs(processed, int(tj['id']), line))
         for d in data['distress']:
             self.distress_obs.append(DistressObs(processed, int(d['id']), str(d['class']),
                                                  float(d['center_x']), float(d['center'])))
-        lefts = [c['center_x'] for c in data['Longitudinal_joint-Left']['centroids']]
-        rights = [c['center_x'] for c in data['Longitudinal_joint-Right']['centroids']]
-        self.lane_obs.append(LaneObs(processed, float(max(lefts)) if lefts else None,
-                                     float(min(rights)) if rights else None))
         if self.keep_polygons:
             self.polygons[processed] = _polygons(fd)
 
@@ -68,7 +72,13 @@ class JointRecorder:
         joints, fragments = build_joints(self.joint_obs, cfg)
         slabs = build_slabs(joints)
         distresses = assign_distresses(joints, slabs, self.distress_obs, self.lane_obs, max_gap=cfg.max_distress_misses)
-        return JointResult(joints, fragments, slabs, distresses, self.joint_obs, self.polygons)
+        return JointResult(joints, fragments, slabs, distresses, self.joint_obs, self.polygons,
+                           {ln.frame: ln for ln in self.lane_obs})
+
+
+def _pieces(side: dict) -> list:
+    """Lane-edge pieces (joints.lane_piece) from one side's longitudinal joint skeletons."""
+    return [p for p in (lane_piece(c) for c in side.get('masks_coords') or []) if p is not None]
 
 
 def _polygons(fd: FrameDetections) -> list[tuple[str, np.ndarray]]:
@@ -148,7 +158,11 @@ def slab_joint_lines(result: JointResult, slab: JointSlab, frame: int) -> list[t
             j = by_id[jid]
             xl = float(np.median([o.line[0] for o in j.obs]))
             xr = float(np.median([o.line[2] for o in j.obs]))
-            out.append((jid, (xl, j.y_at(frame, xl), xr, j.y_at(frame, xr)), True))
+            line = (xl, j.y_at(frame, xl), xr, j.y_at(frame, xr))
+            lane = result.lanes.get(frame)
+            if lane is not None:
+                line = extend_to_lane(line, *lane.edges_at((line[1] + line[3]) / 2))
+            out.append((jid, line, True))
     return out
 
 
