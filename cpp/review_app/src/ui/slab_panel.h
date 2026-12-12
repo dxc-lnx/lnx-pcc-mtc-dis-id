@@ -41,6 +41,7 @@ class SlabPanel : public QWidget {
   int shown_count(const QString& cls) const { return data_.finals.value(cls); }
   // "Added <class> – count it? [+1]" after the reviewer adds a polygon of a counted class
   void show_count_prompt(const QString& cls);
+  bool prompt_visible() const;
 
  signals:
   void adjust(const QString& cls, int delta);

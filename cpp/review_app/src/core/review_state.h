@@ -42,6 +42,7 @@ class ReviewState {
   const std::vector<LogEntry>& log() const { return log_; }
   QString status_path() const;
   bool empty() const;  // nothing reviewed, adjusted, edited or flagged yet
+  bool modified() const { return modified_; }  // changed since loaded or saved
   QString joints_path() const;
 
   // New joint edits; slabs whose key is not in `live_slab_keys` lose their status and adjustments (logged).
@@ -68,6 +69,8 @@ class ReviewState {
   QHash<QString, Slab> slabs_;
   QSet<QString> dirty_, dropped_;  // slab keys changed / removed since loading
   QSet<int> frames_;
+  bool modified_ = false;
+  QHash<QString, Slab> dropped_slabs_;  // review of slabs a joint edit removed (restored if they come back)
 };
 
 // Another reviewer (or this reviewer on another computer) has the video open: a fresh presence file in

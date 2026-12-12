@@ -711,6 +711,15 @@ void MainWindow::refresh_tree(int v) {
 
 void MainWindow::select_slab(int v, int s) {
   if (v < 0 || v >= static_cast<int>(entries_.size()) || !entries_[v].video) return;
+  if (v != video_) {
+    if (!save_current()) return;
+    // entering a video: read its review from disk again, another reviewer (or this one on another computer)
+    // may have changed it since it was loaded; its joint-edit undo history starts over
+    if (states_[v]) {
+      states_[v]->joint_undo->deleteLater();
+      states_[v].reset();
+    }
+  }
   VideoState& st = ensure_state(v);
   if (s < 0 || s >= static_cast<int>(st.slabs.size())) return;
   if (!save_current()) return;
@@ -802,7 +811,7 @@ bool MainWindow::save_current() {
 bool MainWindow::save_review() {
   const Video* vid = video();
   VideoState* st = state();
-  if (!vid || !st || st->locked || st->review->empty()) return true;
+  if (!vid || !st || st->locked || st->review->empty() || !st->review->modified()) return true;
   try {
     // images for the slabs the reviewer's joint edits made (AI slabs keep the pipeline's image)
     for (const SlabDef& s : st->slabs) {

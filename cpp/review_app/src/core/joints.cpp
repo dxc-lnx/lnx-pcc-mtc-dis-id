@@ -261,9 +261,17 @@ JointSet::JointSet(const Video& v, const JointEdits& e) : cx_(v.run.imgsz / 2.0)
     manual_.push_back(std::move(m));
     placed.push_back({near_t, ym, en});
   }
-  std::stable_sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) {
-    return a.after != b.after ? a.after < b.after : a.y > b.y;  // nearer (lower in the image) first
-  });
+  // by gap, then nearer first: manual joints in one gap are compared on one common frame (their drawn y values
+  // come from different frames)
+  std::stable_sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.after < b.after; });
+  for (size_t g = 0; g < placed.size();) {
+    size_t end = g;
+    while (end < placed.size() && placed[end].after == placed[g].after) ++end;
+    const int f = manual_[placed[g].entry.manual].def.keys.front().frame;
+    for (size_t i = g; i < end; ++i) placed[i].y = manual_y(manual_[placed[i].entry.manual], f, cx_);
+    std::stable_sort(placed.begin() + g, placed.begin() + end, [](const Placed& a, const Placed& b) { return a.y > b.y; });
+    g = end;
+  }
   size_t p = 0;
   for (; p < placed.size() && placed[p].after < 0; ++p) joints_.push_back(placed[p].entry);
   for (int t = 0; t < static_cast<int>(tracks.size()); ++t) {

@@ -96,6 +96,7 @@ void ReviewState::add_log(const QString& reviewer, const QString& what) { log_.p
 
 void ReviewState::set_edits(const JointEdits& edits, const QSet<QString>& live_slab_keys, const QString& reviewer) {
   edits_ = edits;
+  modified_ = true;
   add_log(reviewer, QStringLiteral("joint edit"));
   for (auto it = slabs_.begin(); it != slabs_.end();) {
     if (live_slab_keys.contains(it.key())) {
@@ -103,9 +104,18 @@ void ReviewState::set_edits(const JointEdits& edits, const QSet<QString>& live_s
       continue;
     }
     add_log(reviewer, QStringLiteral("slab %1 no longer exists: status and count changes dropped").arg(it.key()));
+    dropped_slabs_.insert(it.key(), it.value());
     dropped_.insert(it.key());
     dirty_.remove(it.key());
     it = slabs_.erase(it);
+  }
+  // a slab back again (an undone joint edit): its review comes back too
+  for (const QString& k : live_slab_keys) {
+    if (slabs_.contains(k) || !dropped_slabs_.contains(k)) continue;
+    slabs_.insert(k, dropped_slabs_.take(k));
+    add_log(reviewer, QStringLiteral("slab %1 is back: status and count changes restored").arg(k));
+    dirty_.insert(k);
+    dropped_.remove(k);
   }
 }
 
@@ -122,21 +132,28 @@ void ReviewState::adjust(const QString& slab_key, const QString& cls, int delta,
   s.status.time = now_iso();
   dirty_.insert(slab_key);
   dropped_.remove(slab_key);
+  modified_ = true;
 }
 
 void ReviewState::reset_adjustments(const QString& slab_key) {
   if (!slabs_.contains(slab_key)) return;
   slabs_[slab_key].adjust.clear();
   dirty_.insert(slab_key);
+  modified_ = true;
 }
 
 void ReviewState::set_status(const QString& slab_key, const SlabStatus& status) {
   slabs_[slab_key].status = status;
   dirty_.insert(slab_key);
   dropped_.remove(slab_key);
+  modified_ = true;
 }
 
-void ReviewState::note_frame_edited(int video_frame) { frames_.insert(video_frame); }
+void ReviewState::note_frame_edited(int video_frame) {
+  if (frames_.contains(video_frame)) return;
+  frames_.insert(video_frame);
+  modified_ = true;
+}
 
 void ReviewState::save() {
   // review_status.json: merge with what is on disk now (another writer may have saved meanwhile)
@@ -190,6 +207,7 @@ void ReviewState::save() {
   atomic_write_text(joints_path(), QString::fromUtf8(QJsonDocument(j).toJson()));
   dirty_.clear();
   dropped_.clear();
+  modified_ = false;
 }
 
 bool is_locked_by_other(const QString& video_dir, const QString& reviewer, QString* who) {

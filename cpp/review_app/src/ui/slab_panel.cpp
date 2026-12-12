@@ -119,6 +119,7 @@ void SlabPanel::clear() {
 }
 
 void SlabPanel::set_data(const SlabPanelData& d) {
+  if (d.slab.key() != data_.slab.key() || d.index != data_.index) prompt_->hide();  // the prompt belongs to its slab
   data_ = d;
   setEnabled(true);
   title_->setText(QStringLiteral("Slab %1   (%2 – %3)").arg(d.index).arg(d.slab.near, d.slab.far));
@@ -156,6 +157,8 @@ void SlabPanel::set_data(const SlabPanelData& d) {
   fragment_->setMenu(frag);
   fragment_->setEnabled(d.editable && !d.fragments.isEmpty());
 }
+
+bool SlabPanel::prompt_visible() const { return !prompt_->isHidden(); }
 
 void SlabPanel::show_count_prompt(const QString& cls) {
   if (!data_.editable || !counted_columns().contains(cls)) return;
