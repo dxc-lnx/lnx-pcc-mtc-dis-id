@@ -67,7 +67,7 @@ class JointRecorder:
     def finish(self, cfg) -> JointResult:
         joints, fragments = build_joints(self.joint_obs, cfg)
         slabs = build_slabs(joints)
-        distresses = assign_distresses(joints, slabs, self.distress_obs, self.lane_obs)
+        distresses = assign_distresses(joints, slabs, self.distress_obs, self.lane_obs, max_gap=cfg.max_distress_misses)
         return JointResult(joints, fragments, slabs, distresses, self.joint_obs, self.polygons)
 
 
@@ -93,6 +93,11 @@ def _write_csv(path: Path, columns: list[str], rows: list[dict]) -> None:
     tmp.replace(path)
 
 
+def _joint_of_obs(result: JointResult) -> dict[tuple[int, int], int]:
+    """(frame, track_id) -> joint id; a reused track id can belong to several joints, or to none (fragment)."""
+    return {(o.frame, o.track_id): j.joint_id for j in result.joints for o in j.obs}
+
+
 def write_joint_csvs(out_dir: Path, result: JointResult, stride: int) -> None:
     """joints.csv (one row per joint) and joint_frames.csv (every observation; fragments have no joint_id).
     Frame numbers are video frames."""
@@ -100,8 +105,9 @@ def write_joint_csvs(out_dir: Path, result: JointResult, stride: int) -> None:
         {'joint_id': j.joint_id, 'track_ids': ';'.join(str(t) for t in j.track_ids),
          'first_frame': j.first_frame * stride, 'last_frame': j.last_frame * stride,
          'frames_seen': j.frames_seen, 'kind': 'ai'} for j in result.joints])
-    joint_of = {t: j.joint_id for j in result.joints for t in j.track_ids}
-    rows = [{'video_frame': o.frame * stride, 'joint_id': joint_of.get(o.track_id, ''), 'track_id': o.track_id,
+    joint_of = _joint_of_obs(result)
+    rows = [{'video_frame': o.frame * stride, 'joint_id': joint_of.get((o.frame, o.track_id), ''),
+             'track_id': o.track_id,
              **{k: f'{v:.1f}' for k, v in zip(('x_left', 'y_left', 'x_right', 'y_right'), o.line)}}
             for o in sorted(result.obs, key=lambda o: (o.frame, o.track_id))]
     _write_csv(out_dir / JOINT_FRAMES_CSV, JOINT_FRAMES_COLUMNS, rows)
@@ -129,6 +135,23 @@ def best_overlay_frame(result: JointResult, slab: JointSlab, center_y: float) ->
                key=lambda f: abs((near.y_at(f, x) + far.y_at(f, x)) / 2 - center_y))
 
 
+def slab_joint_lines(result: JointResult, slab: JointSlab, frame: int) -> list[tuple[int, tuple, bool]]:
+    """(joint id, line, estimated) to draw on `frame`: every joint detected there, plus the slab's own two
+    joints at their estimated position (Joint.y_at, across the lane width they had when seen) when not."""
+    joint_of = _joint_of_obs(result)
+    out = [(joint_of[(o.frame, o.track_id)], o.line, False) for o in result.obs
+           if o.frame == frame and (o.frame, o.track_id) in joint_of]
+    seen = {jid for jid, _, _ in out}
+    by_id = {j.joint_id: j for j in result.joints}
+    for jid in (slab.near, slab.far):
+        if jid not in seen:
+            j = by_id[jid]
+            xl = float(np.median([o.line[0] for o in j.obs]))
+            xr = float(np.median([o.line[2] for o in j.obs]))
+            out.append((jid, (xl, j.y_at(frame, xl), xr, j.y_at(frame, xr)), True))
+    return out
+
+
 def _class_color(name: str) -> tuple[int, int, int]:
     h = zlib.crc32(name.encode())
     return 80 + h % 176, 80 + (h >> 8) % 176, 80 + (h >> 16) % 176
@@ -145,11 +168,6 @@ def render_slab_overlays(video: Path, out_dir: Path, cfg, result: JointResult, f
     out: dict[int, str] = {}
     if not result.slabs:
         return out
-    joint_of = {t: j.joint_id for j in result.joints for t in j.track_ids}
-    lines_at: dict[int, list[tuple[int, tuple]]] = {}
-    for o in result.obs:
-        if o.track_id in joint_of:
-            lines_at.setdefault(o.frame, []).append((joint_of[o.track_id], o.line))
     cap = cv2.VideoCapture(str(video))
     try:
         for s in result.slabs:
@@ -165,11 +183,12 @@ def render_slab_overlays(video: Path, out_dir: Path, cfg, result: JointResult, f
                 cv2.polylines(img, [poly.astype(np.int32).reshape(-1, 1, 2)], True, c, 2)
                 x, y = poly.reshape(-1, 2).mean(axis=0)
                 cv2.putText(img, name, (int(x), int(y)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, c, 1)
-            for jid, (xl, yl, xr, yr) in lines_at.get(f, []):
+            for jid, (xl, yl, xr, yr), est in slab_joint_lines(result, s, f):
                 mine = jid in (s.near, s.far)
                 color = (0, 255, 255) if mine else (200, 200, 200)
-                cv2.line(img, (int(xl), int(yl)), (int(xr), int(yr)), color, 3 if mine else 1)
-                cv2.putText(img, f"J{jid}", (int(xr) + 4, int(yr)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
+                cv2.line(img, (int(xl), int(yl)), (int(xr), int(yr)), color, 1 if est else (3 if mine else 1))
+                label = f"J{jid} (est.)" if est else f"J{jid}"
+                cv2.putText(img, label, (int(xr) + 4, int(yr)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
             mid = int(cfg.imgsz / 2)
             cv2.putText(img, f"Slab {s.slab_id}", (mid - 40, mid), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
             name = f"slab_{s.slab_id:04d}.jpg"
