@@ -57,10 +57,28 @@ output/<project>/
   <video>/
     slabs.csv                   ← one row per slab for this video
     slabs/slab_0007.jpg         ← overlay image for each slab (GPS in EXIF)
+    joints.csv                  ← the transverse joints that divide the slabs (see below)
+    joint_frames.csv            ← where each joint is on every frame (for the review app)
+    gps.csv                     ← GPS position at every processed frame
     process.log                 ← log; check here if a video failed
-    run.json                    ← fps, frame stride, GPS source, settings used
+    run.json                    ← fps, frame stride, GPS source, slab mode, settings used
     labels/                     ← only with --save-labels (see section 4)
 ```
+
+### How slabs are divided
+
+A slab is the stretch of road **between two consecutive transverse joints**. The model finds and tracks each transverse joint as it passes under the car; slab 0 is between the first two joints, slab 1 between the second and third, and so on.
+
+- A joint must be seen on more than `min_joint_frames` frames (default 7, about ¼ s); shorter tracks are noise (*fragments*) and are ignored.
+- If the tracker loses a joint and picks it up again under a new id, or sees it twice, the pieces are joined into one joint. If it reuses an id for a different joint after a gap, the pieces are kept apart.
+- The partial slabs before the first joint and after the last joint of a video are not written.
+- Each distress goes to the slab whose two joints are above and below it on most of the frames where it is seen. Distresses outside the lane (beyond the longitudinal joints) are ignored.
+- `entrance_frame` = when the slab's nearer joint is first seen; `exit_frame` = when its farther joint is last seen.
+- In each `slabs/slab_XXXX.jpg` the slab's two joints are yellow (`J3 (est.)` = estimated where the model didn't detect it on that frame); other joints are grey.
+
+`joints.csv`: `joint_id` (0, 1, … in road order), `track_ids` (tracker ids joined into this joint, `;`-separated), `first_frame`, `last_frame` (video frames), `frames_seen`, `kind` (`ai`). `joint_frames.csv`: one row per joint detection, `video_frame, joint_id, track_id, x_left, y_left, x_right, y_right` (the joint's centre line in the 640×640 model image; `joint_id` blank for fragments).
+
+`--slab-mode tracker` (or `slab_mode: tracker` in the settings file) uses the older v7 slab tracker instead; it doesn't write the joint files.
 
 ### `slabs.csv` columns
 
@@ -87,8 +105,8 @@ output/<project>/
 
 - The images are the same size and crop as the `segment_v17` training images, so `images/` + `labels/` can go straight into Roboflow or a YOLO training set.
 - Frames with no detections get an empty label file (a background example). `--skip-empty` leaves them out.
-- `--label-every 5` keeps every 5th processed frame instead of all of them. A 20 s clip gives about 650 frames otherwise.
-- `detections.csv` links each polygon to the tracked object (`track_id`) and its slab. A transverse joint between two slabs shows both (`3;4`).
+- By default every 3rd processed frame is kept (about 10 per second, ~220 frames for a 20 s clip): enough to review, and a third of the size. `--label-every 1` keeps all of them.
+- `detections.csv` links each polygon to the tracked object (`track_id`). Its `slab_id` column is filled only with `--slab-mode tracker` (a transverse joint between two slabs shows both, `3;4`); with joint-based slabs it is blank, and the review app works the slabs out from `joints.csv`.
 - **A re-run replaces `labels/`.** Copy corrected labels somewhere else before re-running.
 - Adding `--save-labels` to a folder that was already processed redoes those videos automatically, so the labels get made.
 
@@ -148,7 +166,8 @@ Run `./pcc run --help` for the full list.
 | `--gpus` | `0` | `0`, `0,1`, or `cpu` |
 | `--jobs-per-gpu` | `1` | videos at once per GPU |
 | `--force` | | redo finished videos |
-| `--save-labels`, `--label-every N`, `--skip-empty` | off | training-data export (section 4) |
+| `--save-labels`, `--label-every N`, `--skip-empty` | off, `3` | training-data export (section 4) |
+| `--slab-mode` | `joints` | `joints` = slabs between transverse joints; `tracker` = the v7 slab tracker |
 | `--no-overlays` | | don't save per-slab images |
 | `--save-video` | | also write an annotated MP4 per video |
 | `--show` | | live preview window (one video at a time; ESC stops) |
@@ -198,11 +217,13 @@ csv_path = process_video('data/Alameda2025-11-02/GX010225_cropped.mp4', 'output/
 | File | Role |
 |---|---|
 | `cli.py` | `pcc run`: finds videos, runs them across GPUs, skips finished ones, merges `all_slabs.csv` |
-| `pipeline.py` | `process_video()`: reads frames → detect → track → count; writes outputs |
+| `pipeline.py` | `process_video()`: reads frames → detect → joints (or tracker) → count; writes outputs |
+| `joints.py` | joint-based slab rules: joint list, slabs between joints, distress → slab |
+| `joint_run.py` | collects joint/distress observations per frame; writes `joints.csv`, `joint_frames.csv`, `gps.csv`, slab images |
 | `config.py` | `PipelineConfig`, `load_config()`, frame-rate scaling (`for_video`) |
 | `detect.py` | crop/resize, YOLO segmentation, ByteTrack |
-| `legacy_tracking.py` | slab/joint/distress association, copied unchanged from v7 |
-| `tracking.py` | `SlabTracker`: per-frame slab bookkeeping, retire and flush |
+| `legacy_tracking.py` | v7 slab/joint/distress association (`--slab-mode tracker`); also extracts each frame's detections |
+| `tracking.py` | `SlabTracker`: per-frame slab bookkeeping, retire and flush (`--slab-mode tracker`) |
 | `counting.py` | per-slab distress de-duplication and counts |
 | `gps.py` | GoPro GPMF GPS reading and interpolation |
 | `overlay.py` | annotated overlay images with GPS EXIF |
@@ -210,4 +231,4 @@ csv_path = process_video('data/Alameda2025-11-02/GX010225_cropped.mp4', 'output/
 | `deliverables.py` | client bundle (`generate-pcc-deliverables.py`, `make deliver`) |
 | `kml.py` | Google Earth KML/KMZ: star → line → slab icons |
 
-Tests: `make test` (fast) and `make test-slow` (full-model regression against the v7 baseline).
+Tests: `make test` (fast) and `make test-slow` (full-model regression against the v7 baseline, run with `slab_mode: tracker`).

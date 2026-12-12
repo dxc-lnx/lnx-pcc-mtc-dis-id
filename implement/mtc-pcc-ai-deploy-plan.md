@@ -1,6 +1,6 @@
 # PCC Distress Processing App: video → per-slab CSV
 
-**Status (2026-12-11):** Steps 1–5 are built and verified. Frame-rate independence, the `--save-labels` training-data export, and client deliverables (`generate-pcc-deliverables.py`: bundle + Google Earth KML/KMZ, see pcc_core/README.md §4b) have been added. Next: spot-checks on more videos, then the review app.
+**Status (2026-12-11):** Steps 1–5 are built and verified. Frame-rate independence, the `--save-labels` training-data export, and client deliverables (`generate-pcc-deliverables.py`: bundle + Google Earth KML/KMZ, see pcc_core/README.md §4b) have been added. **2026-12-12:** slabs are now divided by transverse joints (`slab_mode: joints`, default; `joints.csv`, `joint_frames.csv`, `gps.csv`), see pcc_core/README.md §3; the v7 tracker stays available as `--slab-mode tracker`. Next: the user checks the joint-based slab counts against the videos, then the PCC Review app (docs/superpowers/specs/2026-12-12-pcc-review-app-design.md, Part 2).
 
 ## How to run
 Run from the project root after `make build`. The user guide is [pcc_core/README.md](../pcc_core/README.md). `./pcc` is a shortcut for `venv/bin/python -m pcc_core`, so `./pcc run -i <video or folder>` works too. `--project` names the output folder `output/<project>/` and defaults to the input folder's name. `--pattern '*_cropped.mp4'` filters folder files, and `-n` / `--dry-run` lists what would run.
