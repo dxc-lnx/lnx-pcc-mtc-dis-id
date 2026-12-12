@@ -85,3 +85,51 @@ class Joint:
         sl = slice(0, _EXTRAP_FRAMES) if frame < fs[0] else slice(-_EXTRAP_FRAMES, None)
         a, b = np.polyfit(fs[sl], ys[sl], 1)
         return float(a * frame + b)
+
+
+def _same_joint(a: Joint, b: Joint, x: float, cfg) -> bool:
+    """Two tracks of one joint: close on the frames they share, or one continues the other after a short gap."""
+    shared = sorted(set(a.frames) & set(b.frames))
+    if shared:
+        diff = np.mean([abs(a.y_at(f, x) - b.y_at(f, x)) for f in shared])
+        return bool(diff < cfg.similar_y_limit_px)
+    for first, second in ((a, b), (b, a)):
+        gap = second.first_frame - first.last_frame
+        if 1 <= gap <= cfg.max_jt_misses:
+            f = second.first_frame
+            return abs(first.y_at(f, x) - second.y_at(f, x)) < 2 * cfg.similar_y_limit_px
+    return False
+
+
+def build_joints(obs: list[JointObs], cfg) -> tuple[list[Joint], list[int]]:
+    """Joint list from transverse joint observations: tracks seen on more than cfg.min_joint_frames frames,
+    tracks of the same joint merged, ordered by last-seen frame (ties: lower in the image first), ids 0..n-1.
+    Returns (joints, fragment track ids). cfg is the resolved (frame-rate scaled) config."""
+    by_track: dict[int, list[JointObs]] = {}
+    for o in obs:
+        by_track.setdefault(o.track_id, []).append(o)
+    tracks = {t: Joint(-1, [t], v) for t, v in by_track.items()}
+    fragments = sorted(t for t, j in tracks.items() if j.frames_seen <= cfg.min_joint_frames)
+    ids = sorted(t for t in tracks if t not in fragments)
+    x = cfg.imgsz / 2
+
+    parent = {t: t for t in ids}
+
+    def root(t):
+        while parent[t] != t:
+            parent[t] = parent[parent[t]]
+            t = parent[t]
+        return t
+
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            if root(a) != root(b) and _same_joint(tracks[a], tracks[b], x, cfg):
+                parent[root(b)] = root(a)
+    groups: dict[int, list[int]] = {}
+    for t in ids:
+        groups.setdefault(root(t), []).append(t)
+    joints = [Joint(-1, sorted(g), [o for t in g for o in tracks[t].obs]) for g in groups.values()]
+    joints.sort(key=lambda j: (j.last_frame, -j.y_at(j.last_frame, x)))
+    for i, j in enumerate(joints):
+        j.joint_id = i
+    return joints, fragments
