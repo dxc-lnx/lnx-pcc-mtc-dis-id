@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import logging
 import multiprocessing as mp
 import os
@@ -121,6 +122,15 @@ def merge_csvs(csv_paths: list[Path], out_path: Path) -> int:
     return rows
 
 
+def _slab_mode_of(out_dir: Path) -> str:
+    """Slab mode a finished video was made with: run.json's slab_mode; results from before slab_mode existed
+    (no slab_mode in run.json) were made by the tracker."""
+    try:
+        return json.loads((out_dir / 'run.json').read_text()).get('slab_mode', 'tracker')
+    except (OSError, ValueError):
+        return 'tracker'
+
+
 def cmd_run(args) -> int:
     videos = find_videos(args.input, args.pattern)
     if not videos:
@@ -145,7 +155,7 @@ def cmd_run(args) -> int:
     def done(v: Path) -> bool:   # a finished video is redone if labels are now wanted but were not exported
         return ((dirs[v] / 'slabs.csv').exists()
                 and (not cfg.save_labels or (dirs[v] / 'labels' / 'detections.csv').exists())
-                and (cfg.slab_mode != 'joints' or (dirs[v] / 'joints.csv').exists()))
+                and _slab_mode_of(dirs[v]) == cfg.slab_mode)
 
     todo = [v for v in videos if args.force or not done(v)]
     skipped = len(videos) - len(todo)

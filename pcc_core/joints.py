@@ -6,7 +6,9 @@ ports them to C++. Frames are processed-frame indices; coordinates are in imgsz 
 """
 from __future__ import annotations
 
+import bisect
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 
@@ -50,41 +52,59 @@ class Joint:
     track_ids: list[int]
     obs: list[JointObs] = field(default_factory=list)
 
-    @property
+    # Observations are fixed once a Joint is built, so the derived values below are computed once.
+
+    @cached_property
     def frames(self) -> list[int]:
         return sorted({o.frame for o in self.obs})
 
-    @property
+    @cached_property
     def first_frame(self) -> int:
-        return min(o.frame for o in self.obs)
+        return self.frames[0]
 
-    @property
+    @cached_property
     def last_frame(self) -> int:
-        return max(o.frame for o in self.obs)
+        return self.frames[-1]
 
     @property
     def frames_seen(self) -> int:
-        return len({o.frame for o in self.obs})
+        return len(self.frames)
 
-    def _observed(self, x: float) -> tuple[np.ndarray, np.ndarray]:
-        """(frames, y at x) per distinct observed frame; several observations on one frame are averaged."""
-        by_frame: dict[int, list[float]] = {}
+    @cached_property
+    def _coef(self):
+        """Per observed frame, the joint as y = a*x + b (several observations on one frame averaged: a mean of
+        lines is a line), plus degree-1 fits of a and b over the first and last _EXTRAP_FRAMES frames."""
+        by_frame: dict[int, list[tuple[float, float]]] = {}
         for o in self.obs:
-            by_frame.setdefault(o.frame, []).append(line_y(o.line, x))
+            xl, yl, xr, yr = o.line
+            ab = (0.0, (yl + yr) / 2) if xr - xl < 1 else ((yr - yl) / (xr - xl), yl - (yr - yl) / (xr - xl) * xl)
+            by_frame.setdefault(o.frame, []).append(ab)
         fs = sorted(by_frame)
-        return np.array(fs, float), np.array([sum(by_frame[f]) / len(by_frame[f]) for f in fs])
+        a = [sum(v[0] for v in by_frame[f]) / len(by_frame[f]) for f in fs]
+        b = [sum(v[1] for v in by_frame[f]) / len(by_frame[f]) for f in fs]
+        fits = None
+        if len(fs) > 1:
+            fits = []
+            for sl in (slice(0, _EXTRAP_FRAMES), slice(-_EXTRAP_FRAMES, None)):
+                fa = np.polyfit(fs[sl], a[sl], 1)
+                fb = np.polyfit(fs[sl], b[sl], 1)
+                fits.append((float(fa[0]), float(fa[1]), float(fb[0]), float(fb[1])))
+        return fs, a, b, fits
 
     def y_at(self, frame: int, x: float) -> float:
         """y of the joint at column x on `frame`: interpolated between observed frames, extrapolated
         linearly (slope over the nearest observed frames) before or after its track."""
-        fs, ys = self._observed(x)
-        if len(fs) == 1:
-            return float(ys[0])
-        if fs[0] <= frame <= fs[-1]:
-            return float(np.interp(frame, fs, ys))
-        sl = slice(0, _EXTRAP_FRAMES) if frame < fs[0] else slice(-_EXTRAP_FRAMES, None)
-        a, b = np.polyfit(fs[sl], ys[sl], 1)
-        return float(a * frame + b)
+        fs, a, b, fits = self._coef
+        if fits is None:
+            return a[0] * x + b[0]
+        if frame < fs[0] or frame > fs[-1]:
+            sa, ia, sb, ib = fits[0] if frame < fs[0] else fits[1]
+            return (sa * frame + ia) * x + sb * frame + ib
+        i = bisect.bisect_left(fs, frame)
+        if fs[i] == frame:
+            return a[i] * x + b[i]
+        t = (frame - fs[i - 1]) / (fs[i] - fs[i - 1])
+        return ((1 - t) * a[i - 1] + t * a[i]) * x + (1 - t) * b[i - 1] + t * b[i]
 
 
 def _same_joint(a: Joint, b: Joint, x: float, cfg) -> bool:
@@ -116,20 +136,32 @@ def split_at_gaps(items: list, frame_of, max_gap: int) -> list[list]:
 
 def build_joints(obs: list[JointObs], cfg) -> tuple[list[Joint], list[int]]:
     """Joint list from transverse joint observations: tracks split where they vanish for more than
-    cfg.max_jt_misses frames, pieces seen on more than cfg.min_joint_frames frames kept, pieces of the same
+    cfg.max_jt_misses frames (rejoined when the gap is at most cfg.max_misses and the position fits), pieces seen on more than cfg.min_joint_frames frames kept, pieces of the same
     joint merged, ordered by last-seen frame (ties: lower in the image first), ids 0..n-1.
     Returns (joints, track ids with a fragment piece). cfg is the resolved (frame-rate scaled) config."""
     by_track: dict[int, list[JointObs]] = {}
     for o in obs:
         by_track.setdefault(o.track_id, []).append(o)
+    x = cfg.imgsz / 2
     tracks: dict[tuple[int, int], Joint] = {}
     for t, v in by_track.items():
-        for k, piece in enumerate(split_at_gaps(v, lambda o: o.frame, cfg.max_jt_misses)):
-            tracks[(t, k)] = Joint(-1, [t], piece)
+        pieces = [Joint(-1, [t], p) for p in split_at_gaps(v, lambda o: o.frame, cfg.max_jt_misses)]
+        # the detector also drops a far-away joint for a while and the tracker resumes the same id: rejoin
+        # pieces when the gap is at most max_misses frames and the later piece starts where the earlier was heading
+        joined = pieces[:1]
+        for p in pieces[1:]:
+            prev = joined[-1]
+            gap = p.first_frame - prev.last_frame
+            if gap <= cfg.max_misses and abs(prev.y_at(p.first_frame, x) - p.y_at(p.first_frame, x)) \
+                    < 2 * cfg.similar_y_limit_px:
+                joined[-1] = Joint(-1, [t], prev.obs + p.obs)
+            else:
+                joined.append(p)
+        for k, piece in enumerate(joined):
+            tracks[(t, k)] = piece
     short = {key for key, j in tracks.items() if j.frames_seen <= cfg.min_joint_frames}
     fragments = sorted({key[0] for key in short})
     ids = sorted(key for key in tracks if key not in short)
-    x = cfg.imgsz / 2
 
     parent = {t: t for t in ids}
 
@@ -185,21 +217,40 @@ class LaneObs:
     right_x: float | None
 
 
-_REUSED_ID_STEP = 1_000_000   # id of the k-th piece of a reused distress track: track_id + k * step
-
-
 def assign_distresses(joints: list[Joint], slabs: list[JointSlab], distress: list[DistressObs],
                       lanes: list[LaneObs], max_gap: int | None = None) -> dict[int, list[dict]]:
     """slab_id -> distresses on it, as dicts for count_slab_distresses. On each frame a distress votes for the
     slab whose two joints bracket its centroid; the majority wins (ties: the nearer slab). Distresses outside
     the lane on more than half of the frames where both lane edges are known are ignored. With max_gap, a
-    track that vanishes for more than max_gap frames is split into separate distresses (tracker id reuse);
-    later pieces get the id track_id + k * 1_000_000."""
+    track that vanishes for more than max_gap frames is split into pieces that are placed separately (the
+    tracker may reuse the id for another distress); the pieces keep the track id, so two pieces on one slab
+    count once (count_slab_distresses de-duplicates by id) and pieces on different slabs count on each."""
     out: dict[int, list[dict]] = {s.slab_id: [] for s in slabs}
     if not slabs:
         return out
     by_id = {j.joint_id: j for j in joints}
+    chain = [by_id[slabs[0].near]] + [by_id[s.far] for s in slabs]   # joints in road order, nearest first
     lane_at = {ln.frame: ln for ln in lanes}
+
+    def brackets(k: int, d: DistressObs) -> bool:
+        return chain[k].y_at(d.frame, d.x) >= d.y > chain[k + 1].y_at(d.frame, d.x)
+
+    def bracket(d: DistressObs) -> int | None:
+        """Index of the slab whose joints bracket d. Joints further along the road are higher in the image, so
+        binary search for the first joint above d; if that doesn't bracket d (order broken by extrapolation),
+        fall back to the first slab that does."""
+        lo, hi = 0, len(chain)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if chain[mid].y_at(d.frame, d.x) < d.y:
+                hi = mid
+            else:
+                lo = mid + 1
+        k = lo - 1
+        if 0 <= k < len(slabs) and brackets(k, d):
+            return k
+        return next((i for i in range(len(slabs)) if brackets(i, d)), None)
+
     by_track: dict[tuple[int, str], list[DistressObs]] = {}
     for d in distress:
         by_track.setdefault((d.track_id, d.cls), []).append(d)
@@ -207,7 +258,7 @@ def assign_distresses(joints: list[Joint], slabs: list[JointSlab], distress: lis
     for (tid, cls), obs in by_track.items():
         pieces = split_at_gaps(obs, lambda d: d.frame, max_gap) if max_gap is not None else \
             [sorted(obs, key=lambda d: d.frame)]
-        tracks += [(tid + k * _REUSED_ID_STEP, cls, piece) for k, piece in enumerate(pieces)]
+        tracks += [(tid, cls, piece) for piece in pieces]
     for tid, cls, obs in tracks:
         lane_n = lane_out = 0
         votes: dict[int, int] = {}
@@ -216,10 +267,10 @@ def assign_distresses(joints: list[Joint], slabs: list[JointSlab], distress: lis
             if ln is not None and ln.left_x is not None and ln.right_x is not None:
                 lane_n += 1
                 lane_out += not (ln.left_x <= d.x <= ln.right_x)
-            for s in slabs:
-                if by_id[s.near].y_at(d.frame, d.x) >= d.y > by_id[s.far].y_at(d.frame, d.x):
-                    votes[s.slab_id] = votes.get(s.slab_id, 0) + 1
-                    break
+            k = bracket(d)
+            if k is not None:
+                sid = slabs[k].slab_id
+                votes[sid] = votes.get(sid, 0) + 1
         if not votes or (lane_n and lane_out > lane_n / 2):
             continue
         best = min(votes, key=lambda k: (-votes[k], k))
