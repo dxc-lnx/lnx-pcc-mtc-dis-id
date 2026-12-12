@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -38,12 +39,52 @@ class Summary:
     bundle_bytes: int = 0
     bad_hrefs: list[str] = field(default_factory=list)
     map_features: dict[str, int] = field(default_factory=dict)   # stars, lines, slab_icons
+    reviewed: dict[str, tuple[int, int]] = field(default_factory=dict)   # video -> (slabs marked reviewed, slabs)
+
+
+REVIEWED_CSV = Path('review') / 'slabs_reviewed.csv'
+REVIEW_STATUS = Path('review') / 'review_status.json'
 
 
 def load_video_results(video_dir: Path) -> list[dict]:
-    """Per-slab rows for one video. The single place results are read, so reviewed results can plug in later."""
-    with open(video_dir / 'slabs.csv', newline='', encoding='utf-8') as f:
+    """Per-slab rows for one video: the review app's review/slabs_reviewed.csv when it exists, else slabs.csv."""
+    src = video_dir / REVIEWED_CSV if (video_dir / REVIEWED_CSV).is_file() else video_dir / 'slabs.csv'
+    with open(src, newline='', encoding='utf-8') as f:
         return list(csv.DictReader(f))
+
+
+def bundle_rows(video_dir: Path) -> tuple[list[dict], dict[str, Path]]:
+    """(rows as they go into the bundle, {image name in the bundle's slabs/: source file}). Reviewed rows are
+    renumbered 0..N-1 in video order (exit frame) and their images renamed to match; unreviewed rows are kept."""
+    rows = load_video_results(video_dir)
+    if not (video_dir / REVIEWED_CSV).is_file():
+        images = {p.name: p for p in sorted((video_dir / 'slabs').glob('*'))} if (video_dir / 'slabs').is_dir() else {}
+        return rows, images
+    rows = sorted(rows, key=lambda r: (_int(r.get('exit_frame')), _int(r.get('entrance_frame'))))
+    images = {}
+    out = []
+    for i, r in enumerate(rows):
+        r = dict(r, slab_id=str(i))
+        src = r.get('overlay_image') or ''
+        if src and (video_dir / src).is_file():
+            name = f'slab_{i:04d}.jpg'
+            images[name] = video_dir / src
+            r['overlay_image'] = f'slabs/{name}'
+        else:
+            r['overlay_image'] = ''
+        out.append(r)
+    return out, images
+
+
+def reviewed_counts(video_dir: Path, n_slabs: int) -> tuple[int, int] | None:
+    """(slabs marked reviewed, slabs) for a reviewed video, else None."""
+    if not (video_dir / REVIEWED_CSV).is_file():
+        return None
+    try:
+        slabs = json.loads((video_dir / REVIEW_STATUS).read_text()).get('slabs', {})
+    except (OSError, ValueError):
+        slabs = {}
+    return sum(1 for v in slabs.values() if isinstance(v, dict) and v.get('status') == 'reviewed'), n_slabs
 
 
 def _float(v) -> float | None:
@@ -60,15 +101,17 @@ def _int(v) -> int:
         return 0
 
 
-def video_track(video_dir: Path, rows: list[dict]) -> VideoTrack:
-    """Map points for one video: slabs with exit GPS; image path relative to the project folder if it exists."""
+def video_track(video_dir: Path, rows: list[dict], images: dict[str, Path] | None = None) -> VideoTrack:
+    """Map points for one video: slabs with exit GPS; image path relative to the project folder if it exists
+    (in the video folder, or with `images`, among the bundle's images)."""
     slabs = []
     for r in rows:
         lat, lon = _float(r.get('exit_lat')), _float(r.get('exit_lon'))
         if lat is None or lon is None:
             continue
         img = r.get('overlay_image') or ''
-        image = f"{video_dir.name}/{img}" if img and (video_dir / img).is_file() else None
+        found = (Path(img).name in images) if images is not None else (video_dir / img).is_file()
+        image = f"{video_dir.name}/{img}" if img and found else None
         slabs.append(SlabPoint(video=video_dir.name, slab_id=_int(r.get('slab_id')),
                                exit_time_s=_float(r.get('exit_time_s')) or 0.0, lat=lat, lon=lon,
                                counts={c: _int(r.get(c)) for c in DISTRESS_COLUMNS}, image=image))
@@ -176,16 +219,22 @@ def build_deliverables(project: str, *, output_root: Path = Path('output'), deli
 
     tracks = []
     planned = 0
+    bundles = {}
     for d in finished:
-        rows = load_video_results(d)
+        rows, images = bundle_rows(d)
+        bundles[d.name] = (rows, images)
         summary.videos.append(d.name)
         summary.slabs += len(rows)
-        summary.missing_images += sum(1 for r in rows if not (r.get('overlay_image') and (d / r['overlay_image']).is_file()))
-        track = video_track(d, rows)
+        summary.missing_images += sum(1 for r in rows if not (r.get('overlay_image')
+                                                              and Path(r['overlay_image']).name in images))
+        rv = reviewed_counts(d, len(rows))
+        if rv is not None:
+            summary.reviewed[d.name] = rv
+        track = video_track(d, rows, images)
         if rows and not track.slabs:
             summary.no_gps.append(d.name)
         tracks.append(track)
-        planned += (d / 'slabs.csv').stat().st_size + (_dir_bytes(d / 'slabs') if (d / 'slabs').is_dir() else 0)
+        planned += (d / 'slabs.csv').stat().st_size + sum(p.stat().st_size for p in images.values())
         if include_labels and (d / 'labels').is_dir():
             planned += _dir_bytes(d / 'labels')
     lod = dict(line_px=line_px, slab_px=slab_px)
@@ -205,9 +254,12 @@ def build_deliverables(project: str, *, output_root: Path = Path('output'), deli
         for d in finished:
             out = tmp / d.name
             out.mkdir()
-            shutil.copy2(d / 'slabs.csv', out / 'slabs.csv')
-            if (d / 'slabs').is_dir():
-                shutil.copytree(d / 'slabs', out / 'slabs')
+            rows, images = bundles[d.name]
+            _write_rows(out / 'slabs.csv', rows, _csv_columns(d))
+            if images:
+                (out / 'slabs').mkdir()
+                for name, src_img in images.items():
+                    shutil.copy2(src_img, out / 'slabs' / name)
             if include_labels and (d / 'labels').is_dir():
                 shutil.copytree(d / 'labels', out / 'labels')
         merge_csvs([tmp / name / 'slabs.csv' for name in summary.videos], tmp / 'all_slabs.csv')
@@ -226,6 +278,18 @@ def build_deliverables(project: str, *, output_root: Path = Path('output'), deli
     summary.kmz = dest / f"{project}.kmz" if kmz else None
     summary.bundle_bytes = _dir_bytes(dest)
     return summary
+
+
+def _csv_columns(video_dir: Path) -> list[str]:
+    with open(video_dir / 'slabs.csv', newline='', encoding='utf-8') as f:
+        return next(csv.reader(f))
+
+
+def _write_rows(path: Path, rows: list[dict], columns: list[str]) -> None:
+    with open(path, 'w', newline='', encoding='utf-8') as f:
+        w = csv.DictWriter(f, fieldnames=columns)
+        w.writeheader()
+        w.writerows(rows)
 
 
 def _mb(n: int) -> str:
@@ -259,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{'Would deliver' if a.dry_run else 'Delivered'} {len(s.videos)} video(s), {s.slabs} slabs -> {s.dest}")
     for name in s.skipped:
         print(f"  skipped {name}: no slabs.csv (failed or unfinished)")
+    for name, (done, total) in s.reviewed.items():
+        print(f"  reviewed {name}: {done}/{total} slabs")
     for name in s.no_gps:
         print(f"  warning: {name} has no GPS; it is not on the map")
     if s.missing_images:

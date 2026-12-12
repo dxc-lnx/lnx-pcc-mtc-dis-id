@@ -141,6 +141,7 @@ deliverables/<project>/
 - **The map** shows each video as a **star** when zoomed out, a **line** at city zoom, and one **icon per slab** at street zoom. Click a slab for its distress counts and image. Icon colour = the slab's worst severity: green none, yellow L, orange M, red H (`Piece` doesn't count).
 - Zoom switching uses a 1 km square around each video: star while it is under `--lod-line-px` pixels on screen, line up to `--lod-slab-px`, slab icons beyond. Lower `--lod-slab-px` to see slab icons from further out.
 - Slabs are placed at their **exit** GPS position (the slab is nearest the camera then).
+- **Reviewed videos:** when the PCC Review app has written `<video>/review/slabs_reviewed.csv`, the bundle ships those rows instead of the AI's, as the video's `slabs.csv` (slabs renumbered 0, 1, … in video order, images renamed to match). The summary prints `reviewed <video>: N/M slabs` (slabs marked reviewed). `review/` and the joint/frame/GPS CSVs are never shipped.
 - `process.log` and `run.json` stay internal. Videos without `slabs.csv` (failed) are skipped and listed; videos without GPS are delivered but not on the map.
 - **KMZ size:** about 1.5 MB per 20 s clip (~250 MB per hour of driving). The `.kml` is always made.
 
