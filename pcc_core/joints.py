@@ -133,3 +133,69 @@ def build_joints(obs: list[JointObs], cfg) -> tuple[list[Joint], list[int]]:
     for i, j in enumerate(joints):
         j.joint_id = i
     return joints, fragments
+
+
+@dataclass
+class JointSlab:
+    slab_id: int
+    near: int             # joint id of the joint nearer the car (leaves the view first)
+    far: int
+    entrance_frame: int   # first frame the near joint is seen
+    exit_frame: int       # last frame the far joint is seen
+
+
+def build_slabs(joints: list[Joint]) -> list[JointSlab]:
+    """One slab between each pair of consecutive joints (joints in road order, as build_joints returns them)."""
+    return [JointSlab(k, joints[k].joint_id, joints[k + 1].joint_id, joints[k].first_frame, joints[k + 1].last_frame)
+            for k in range(len(joints) - 1)]
+
+
+@dataclass
+class DistressObs:
+    frame: int
+    track_id: int
+    cls: str
+    x: float
+    y: float
+
+
+@dataclass
+class LaneObs:
+    frame: int
+    left_x: float | None    # inner edge of the lane from the longitudinal joints, when detected
+    right_x: float | None
+
+
+def assign_distresses(joints: list[Joint], slabs: list[JointSlab], distress: list[DistressObs],
+                      lanes: list[LaneObs]) -> dict[int, list[dict]]:
+    """slab_id -> distresses on it, as dicts for count_slab_distresses. On each frame a distress votes for the
+    slab whose two joints bracket its centroid; the majority wins (ties: the nearer slab). Distresses outside
+    the lane on more than half of the frames where both lane edges are known are ignored."""
+    out: dict[int, list[dict]] = {s.slab_id: [] for s in slabs}
+    if not slabs:
+        return out
+    by_id = {j.joint_id: j for j in joints}
+    lane_at = {ln.frame: ln for ln in lanes}
+    tracks: dict[tuple[int, str], list[DistressObs]] = {}
+    for d in distress:
+        tracks.setdefault((d.track_id, d.cls), []).append(d)
+    for (tid, cls), obs in tracks.items():
+        obs.sort(key=lambda d: d.frame)
+        lane_n = lane_out = 0
+        votes: dict[int, int] = {}
+        for d in obs:
+            ln = lane_at.get(d.frame)
+            if ln is not None and ln.left_x is not None and ln.right_x is not None:
+                lane_n += 1
+                lane_out += not (ln.left_x <= d.x <= ln.right_x)
+            for s in slabs:
+                if by_id[s.near].y_at(d.frame, d.x) >= d.y > by_id[s.far].y_at(d.frame, d.x):
+                    votes[s.slab_id] = votes.get(s.slab_id, 0) + 1
+                    break
+        if not votes or (lane_n and lane_out > lane_n / 2):
+            continue
+        best = min(votes, key=lambda k: (-votes[k], k))
+        last = obs[-1]
+        out[best].append({'class': cls, 'id': tid, 'first_seen_frame': obs[0].frame, 'last_seen_frame': last.frame,
+                          'center_x': last.x, 'center': last.y})
+    return out
