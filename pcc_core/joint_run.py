@@ -22,6 +22,15 @@ GPS_CSV = 'gps.csv'
 JOINTS_COLUMNS = ['joint_id', 'track_ids', 'first_frame', 'last_frame', 'frames_seen', 'kind']
 JOINT_FRAMES_COLUMNS = ['video_frame', 'joint_id', 'track_id', 'x_left', 'y_left', 'x_right', 'y_right']
 GPS_COLUMNS = ['video_frame', 'time_s', 'lat', 'lon']
+DISTRESS_FRAMES_CSV = 'distress_frames.csv'
+LANE_FRAMES_CSV = 'lane_frames.csv'
+DISTRESS_FRAMES_COLUMNS = ['video_frame', 'track_id', 'class', 'x', 'y']
+LANE_FRAMES_COLUMNS = ['video_frame', 'side', 'a', 'b', 'y_min', 'y_max']
+
+
+def _num(v: float) -> str:
+    """Full precision (shortest round-trip form): the review app recomputes slabs from these numbers."""
+    return repr(float(v))
 
 
 @dataclass
@@ -119,9 +128,23 @@ def write_joint_csvs(out_dir: Path, result: JointResult, stride: int) -> None:
     joint_of = _joint_of_obs(result)
     rows = [{'video_frame': o.frame * stride, 'joint_id': joint_of.get((o.frame, o.track_id), ''),
              'track_id': o.track_id,
-             **{k: f'{v:.1f}' for k, v in zip(('x_left', 'y_left', 'x_right', 'y_right'), o.line)}}
+             **{k: _num(v) for k, v in zip(('x_left', 'y_left', 'x_right', 'y_right'), o.line)}}
             for o in sorted(result.obs, key=lambda o: (o.frame, o.track_id))]
     _write_csv(out_dir / JOINT_FRAMES_CSV, JOINT_FRAMES_COLUMNS, rows)
+
+
+def write_frame_csvs(out_dir: Path, recorder: JointRecorder, stride: int) -> None:
+    """distress_frames.csv (every distress detection) and lane_frames.csv (every longitudinal joint piece,
+    x = a*y + b over y_min..y_max), at every processed frame, so the review app gets the pipeline's counts."""
+    _write_csv(out_dir / DISTRESS_FRAMES_CSV, DISTRESS_FRAMES_COLUMNS, [
+        {'video_frame': d.frame * stride, 'track_id': d.track_id, 'class': d.cls, 'x': _num(d.x), 'y': _num(d.y)}
+        for d in recorder.distress_obs])
+    rows = []
+    for ln in recorder.lane_obs:
+        for side, pieces in (('left', ln.left_pieces), ('right', ln.right_pieces)):
+            rows += [{'video_frame': ln.frame * stride, 'side': side, 'a': _num(a), 'b': _num(b),
+                      'y_min': _num(y0), 'y_max': _num(y1)} for a, b, y0, y1 in pieces]
+    _write_csv(out_dir / LANE_FRAMES_CSV, LANE_FRAMES_COLUMNS, rows)
 
 
 def write_gps_csv(path: Path, processed_frames: int, stride: int, fps: float, track: GpsTrack) -> None:

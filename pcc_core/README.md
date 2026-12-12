@@ -60,6 +60,8 @@ output/<project>/
     joints.csv                  ← the transverse joints that divide the slabs (see below)
     joint_frames.csv            ← where each joint is on every frame (for the review app)
     gps.csv                     ← GPS position at every processed frame
+    distress_frames.csv         ← every distress detection on every frame (for the review app)
+    lane_frames.csv             ← the longitudinal joints (lane edges) on every frame (for the review app)
     process.log                 ← log; check here if a video failed
     run.json                    ← fps, frame stride, GPS source, slab mode, settings used
     labels/                     ← only with --save-labels (see section 4)
@@ -72,7 +74,7 @@ A slab is the stretch of road **between two consecutive transverse joints**. The
 - A joint must be seen on more than `min_joint_frames` frames (default 7, about ¼ s); shorter tracks are noise (*fragments*) and are ignored.
 - If the tracker loses a joint and picks it up again under a new id, or sees it twice, the pieces are joined into one joint. If it reuses an id for a different joint after a gap, the pieces are kept apart.
 - The partial slabs before the first joint and after the last joint of a video are not written.
-- Each distress goes to the slab whose two joints are above and below it on most of the frames where it is seen. Distresses outside the lane (beyond the longitudinal joints) are ignored.
+- Each distress goes to the slab whose two joints are above and below it on most of the frames where it is seen. Distresses outside the lane (beyond the longitudinal joints at the distress's height) are ignored.
 - `entrance_frame` = when the slab's nearer joint is first seen; `exit_frame` = when its farther joint is last seen.
 - In each `slabs/slab_XXXX.jpg` the slab's two joints are yellow (`J3 (est.)` = estimated where the model didn't detect it on that frame); other joints are grey.
 

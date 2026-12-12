@@ -281,11 +281,23 @@ class LaneObs:
         return edge_at(self.left_pieces, y, 'left'), edge_at(self.right_pieces, y, 'right')
 
 
+def lane_bounds(lane: 'LaneObs | None', y: float) -> tuple[float | None, float | None]:
+    """x of the lane's left and right edges at height y on that frame: from the longitudinal joint pieces when
+    there are any (the lane narrows towards the top), else the joints' centroid x; None where unknown."""
+    if lane is None:
+        return None, None
+    le, re = lane.edges_at(y)
+    lo = le[0] * y + le[1] if le is not None else lane.left_x
+    hi = re[0] * y + re[1] if re is not None else lane.right_x
+    return lo, hi
+
+
 def assign_distresses(joints: list[Joint], slabs: list[JointSlab], distress: list[DistressObs],
                       lanes: list[LaneObs], max_gap: int | None = None) -> dict[int, list[dict]]:
     """slab_id -> distresses on it, as dicts for count_slab_distresses. On each frame a distress votes for the
     slab whose two joints bracket its centroid; the majority wins (ties: the nearer slab). Distresses outside
-    the lane on more than half of the frames where both lane edges are known are ignored. With max_gap, a
+    the lane (lane_bounds at the distress's height) on more than half of the frames where both lane edges are
+    known are ignored. With max_gap, a
     track that vanishes for more than max_gap frames is split into pieces that are placed separately (the
     tracker may reuse the id for another distress); the pieces keep the track id, so two pieces on one slab
     count once (count_slab_distresses de-duplicates by id) and pieces on different slabs count on each."""
@@ -327,10 +339,10 @@ def assign_distresses(joints: list[Joint], slabs: list[JointSlab], distress: lis
         lane_n = lane_out = 0
         votes: dict[int, int] = {}
         for d in obs:
-            ln = lane_at.get(d.frame)
-            if ln is not None and ln.left_x is not None and ln.right_x is not None:
+            lo, hi = lane_bounds(lane_at.get(d.frame), d.y)
+            if lo is not None and hi is not None:
                 lane_n += 1
-                lane_out += not (ln.left_x <= d.x <= ln.right_x)
+                lane_out += not (lo <= d.x <= hi)
             k = bracket(d)
             if k is not None:
                 sid = slabs[k].slab_id
