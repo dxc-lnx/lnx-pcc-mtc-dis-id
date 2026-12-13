@@ -11,10 +11,10 @@
 
 namespace dr {
 
-// Video folders with review/labels_reviewed/: `root` itself, else its subfolders up to `max_depth` levels down
-// (a video folder is not searched further). Hidden folders and labels/, images/, slabs/ and review/ are skipped.
-// Sorted by path.
-QStringList find_reviewed_video_dirs(const QString& root, int max_depth = 3);
+// Video folders with review/labels_reviewed/: `root` itself, else any folder below it, at any depth (a video
+// folder is not searched further). Hidden folders, folder links and labels/, images/, slabs/ and review/ are
+// skipped. Sorted by path.
+QStringList find_reviewed_video_dirs(const QString& root);
 
 struct TrainingSource {
   int frames = 0;              // frames that would be exported (label file with its image)

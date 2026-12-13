@@ -69,8 +69,9 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
 retraining. The dialog asks for two folders:
 
 - **Export from**: a video folder, a project (`output/<project>`, the open project by default), or a folder of
-  projects such as `output/`. No project needs to be open. The folder and its subfolders, up to 3 levels
-  down, are searched for video folders with `review/labels_reviewed/`; those need no `slabs.csv`. Under the
+  projects such as `output/`. No project needs to be open. The folder and all its subfolders, at any depth,
+  are searched for video folders with `review/labels_reviewed/`; those need no `slabs.csv`. Hidden folders,
+  folder links and the frame folders (`labels/`, `images/`, `slabs/`, `review/`) are skipped. Under the
   folder the dialog shows how many corrected frames it found, and Export stays off when there are none.
 - **Export to**: the dataset folder.
 

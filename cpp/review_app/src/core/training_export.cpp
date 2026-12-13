@@ -24,17 +24,17 @@ void copy_file(const QString& src, const QString& dst) {
   }
 }
 
-void find_dirs(const QString& dir, int depth_left, QStringList& out) {
+void find_dirs(const QString& dir, QStringList& out) {
   if (QFileInfo(QDir(dir).filePath(kReviewed)).isDir()) {
     out << QDir(dir).absolutePath();
     return;
   }
-  if (depth_left <= 0) return;
   static const QSet<QString> skip = {QStringLiteral("labels"), QStringLiteral("images"), QStringLiteral("slabs"),
                                      QStringLiteral("review")};
-  for (const QString& d : QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+  // folder links are not followed (no loops, no second copy of the same video)
+  for (const QString& d : QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::Name)) {
     if (d.startsWith(u'.') || skip.contains(d)) continue;
-    find_dirs(QDir(dir).filePath(d), depth_left - 1, out);
+    find_dirs(QDir(dir).filePath(d), out);
   }
 }
 
@@ -70,9 +70,9 @@ Items collect(const QString& root) {
 
 }  // namespace
 
-QStringList find_reviewed_video_dirs(const QString& root, int max_depth) {
+QStringList find_reviewed_video_dirs(const QString& root) {
   QStringList out;
-  if (!root.isEmpty() && QFileInfo(root).isDir()) find_dirs(root, max_depth, out);
+  if (!root.isEmpty() && QFileInfo(root).isDir()) find_dirs(root, out);
   out.sort();
   return out;
 }

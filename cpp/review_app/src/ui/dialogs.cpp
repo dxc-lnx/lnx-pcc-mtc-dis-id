@@ -268,7 +268,7 @@ ExportTrainingDialog::ExportTrainingDialog(const QString& from, const QString& t
   form->addRow(QString(), summary_);
   form->addRow(QStringLiteral("Export to:"), folder_row(to_, QStringLiteral("Export training labels to")));
   auto* note = new QLabel(QStringLiteral("Frames with corrected polygons (review/labels_reviewed) in the folder and "
-                                         "its subfolders, up to 3 levels down, with their images."));
+                                         "all its subfolders, with their images."));
   note->setWordWrap(true);
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
   ok_ = buttons->button(QDialogButtonBox::Ok);
