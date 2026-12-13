@@ -75,4 +75,13 @@ QString divided_level(const QHash<QString, int>& counts) {
   return QString::fromLatin1(table[major][pieces <= 5 ? 0 : pieces <= 8 ? 1 : 2]);
 }
 
+QHash<QString, int> shattered_counts(QHash<QString, int> counts) {
+  if (counts.value(QStringLiteral("Divided_slab-M")) != 1 && counts.value(QStringLiteral("Divided_slab-H")) != 1)
+    return counts;
+  for (const QString& c : counted_columns()) {
+    if (c != QStringLiteral("Piece") && counts.contains(c)) counts[c] = 0;
+  }
+  return counts;
+}
+
 }  // namespace dr

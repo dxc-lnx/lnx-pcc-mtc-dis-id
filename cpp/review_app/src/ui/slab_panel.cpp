@@ -92,7 +92,9 @@ SlabPanel::SlabPanel(QWidget* parent) : QWidget(parent) {
       "  most cracks L: 4-5 pieces L, 6-8 L, more than 8 M\n"
       "  most cracks M: 4-5 pieces L, 6-8 M, more than 8 H\n"
       "  most cracks H: 4-5 pieces M, 6-8 H, more than 8 H\n"
-      "Change it with the Piece and crack counts. Saved as the Divided_slab-H/L/M columns."));
+      "Change it with the Piece and crack counts. Saved as the Divided_slab-H/L/M columns.\n"
+      "A medium or high divided slab is a shattered slab (a major structural distress): no other distress is counted "
+      "for it, so slabs_reviewed.csv has 0 for every other count except Piece. The counts above stay as they are."));
   grid_->addWidget(divided_, row, 0, 1, 5);
 
   prompt_ = new QWidget;
@@ -173,6 +175,8 @@ void SlabPanel::set_data(const SlabPanelData& d) {
                        .arg(level.isEmpty() ? QStringLiteral("no") : level, why);
     if (level != auto_level)
       text += QStringLiteral(" <span style='color: #c06000;'>(auto %1)</span>").arg(auto_level.isEmpty() ? QStringLiteral("no") : auto_level);
+    if (level == QStringLiteral("M") || level == QStringLiteral("H"))
+      text += QStringLiteral("<br><span style='color: #c06000;'>shattered: only Divided slab and Piece go in the CSV</span>");
     divided_->setText(text);
   }
   for (QToolButton* b : std::as_const(count_buttons_)) b->setEnabled(d.editable);

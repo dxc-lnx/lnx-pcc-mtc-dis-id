@@ -84,7 +84,8 @@ double slab_length_ft(const Video& video, const JointSet& joints, const SlabDef&
 
 // slabs_reviewed.csv: one row per slab (slab_id = its index), the columns and number formats of slabs.csv,
 // counts = auto + adjustment; Divided_slab-H/L/M from the final counts (inserted after Corner_break-M when the
-// AI's slabs.csv predates them). overlay_image: the AI slab's image when the slab is an AI slab (J<k>|J<k+1>),
+// AI's slabs.csv predates them); a shattered slab (Divided_slab-M/H) writes 0 for every other count but Piece
+// (shattered_counts). overlay_image: the AI slab's image when the slab is an AI slab (J<k>|J<k+1>),
 // else new_images[slab key] (relative to the video folder), else empty.
 void write_slabs_reviewed(const Video& video, const JointSet& joints, const std::vector<SlabDef>& slabs,
                           const std::vector<QHash<QString, int>>& auto_counts, const ReviewState& state,

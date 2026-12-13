@@ -39,4 +39,9 @@ const QStringList& divided_columns();
 // H -> M H H.
 QString divided_level(const QHash<QString, int>& counts);
 
+// MTC: a Divided_slab-M or -H slab is a shattered slab (a major structural distress) and no other distress is
+// counted for it. Returns `counts` with every counted class but Piece set to 0 when Divided_slab-M or -H is 1,
+// else unchanged. For the results CSV (pcc_core.counting.shattered_counts); the panel shows the real counts.
+QHash<QString, int> shattered_counts(QHash<QString, int> counts);
+
 }  // namespace dr

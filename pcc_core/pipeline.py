@@ -11,7 +11,7 @@ import cv2
 
 from . import legacy_tracking as lt
 from .config import DISTRESS_COLUMNS, SLAB_COLUMNS, PipelineConfig
-from .counting import count_slab_distresses, divided_slab_columns
+from .counting import count_slab_distresses, divided_slab_columns, shattered_counts
 from .gps import GpsTrack, load_track
 from .joint_run import (GPS_CSV, JointRecorder, render_slab_overlays, write_frame_csvs, write_gps_csv,
                         write_joint_csvs)
@@ -65,6 +65,7 @@ class _CsvRows:
             log.warning("Slab %s has classes outside the CSV columns: %s", slab_id, sorted(extra))
         row.update({k: counts.get(k, 0) for k in DISTRESS_COLUMNS})
         row.update(divided_slab_columns(counts))
+        shattered_counts(row)      # a Divided_slab-M/H slab counts no other distress (Piece kept)
         self.rows.append(row)
 
     def write(self, path: Path) -> None:

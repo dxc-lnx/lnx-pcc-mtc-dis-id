@@ -65,3 +65,22 @@ def divided_slab_columns(counts: dict) -> dict[str, int]:
     """The Divided_slab-H/L/M columns: 1 for the slab's level, 0 otherwise (all 0 when not divided)."""
     level = divided_slab_level(counts)
     return {c: int(level is not None and c.endswith(f'-{level}')) for c in DIVIDED_COLUMNS}
+
+
+def _is_one(v) -> bool:
+    try:
+        return int(float(v)) == 1
+    except (TypeError, ValueError):
+        return False
+
+
+def shattered_counts(row: dict) -> dict:
+    """MTC: a medium or high severity divided slab is a shattered slab (a major structural distress) and no other
+    distress is counted for it. When the row's Divided_slab-M or -H is 1, every other distress column is set to 0;
+    Piece is kept (it shows why the slab is shattered). Changes and returns `row`; applying it again changes nothing.
+    """
+    if _is_one(row.get('Divided_slab-M')) or _is_one(row.get('Divided_slab-H')):
+        for c in DISTRESS_COLUMNS:
+            if c != 'Piece' and c in row:
+                row[c] = 0
+    return row

@@ -48,7 +48,8 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
    | H | M | H | H |
 
    To change it, correct the Piece or crack counts. It is saved as the `Divided_slab-H/L/M` columns (1 for the
-   slab's level).
+   slab's level). A medium or high divided slab is a **shattered slab**: no other distress is counted for it, so
+   `slabs_reviewed.csv` has 0 for every other count except Piece. The panel still shows the real counts.
 6. Fix polygons as in DistressReview (SAM, Polygon Delete, Add, Edit, Paste to Next Frames…); they are saved
    per frame for retraining and never change the counts directly (a Transverse_joint polygon moves its joint, step 4).
    Where polygons overlap, click the same spot again to select the next one underneath (then back to the top
@@ -67,13 +68,13 @@ Everything the app writes is in `<video>/review/`; the AI's files are never chan
 |---|---|
 | `review_status.json` | per slab (`<near joint>\|<far joint>`): status, flag + comment, reviewer, time, count changes; frames edited |
 | `joints_reviewed.json` | joint edits (deleted, same, promoted fragments, manual joints with keyframes, AI joints placed on frames) and an edit log |
-| `slabs_reviewed.csv` | the reviewed slabs, the columns of `slabs.csv` (with `Divided_slab-H/L/M` after `Corner_break-M`, added if an older `slabs.csv` lacks them); the deliverables step uses it |
+| `slabs_reviewed.csv` | the reviewed slabs, the columns of `slabs.csv` (with `Divided_slab-H/L/M` after `Corner_break-M`, added if an older `slabs.csv` lacks them; a shattered slab, Divided_slab-M/H, has 0 for every other count but Piece); the deliverables step uses it |
 | `slabs/slab_<near>_<far>.jpg` | images of slabs made by joint edits |
 | `labels_reviewed/<video>_f<frame>.txt` | corrected polygons (YOLO-seg), only frames you changed |
 | `review_presence/` | who has the video open |
 
 Joint keys: `J<n>` AI joint (`joints.csv`), `T<track>` restored fragment, `M<n>` drawn by a reviewer. With no
-changes, `slabs_reviewed.csv` is identical to `slabs.csv`, apart from the Divided_slab columns an older `slabs.csv` lacks (the app recomputes the pipeline's slabs and counts
+changes, `slabs_reviewed.csv` is identical to `slabs.csv`, apart from the Divided_slab columns an older `slabs.csv` lacks and the shattered-slab rule (the app recomputes the pipeline's slabs and counts
 from `joint_frames.csv`, `distress_frames.csv` and `lane_frames.csv`; `Joints.NoEditsReproduceSlabsCsv` checks it).
 
 ## SAM: models and devices

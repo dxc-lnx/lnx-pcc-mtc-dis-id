@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .cli import merge_csvs
 from .config import DIVIDED_COLUMNS, SLAB_COLUMNS
-from .counting import divided_slab_columns
+from .counting import divided_slab_columns, shattered_counts
 from .kml import SlabPoint, VideoTrack, build_kml, verify_kml_image_hrefs, write_kmz
 
 
@@ -55,6 +55,7 @@ def load_video_results(video_dir: Path) -> list[dict]:
     for r in rows:   # results from before the Divided_slab columns: compute them from the row's counts
         if any(c not in r for c in DIVIDED_COLUMNS):
             r.update({c: str(v) for c, v in divided_slab_columns({k: _int(v) for k, v in r.items()}).items()})
+        shattered_counts(r)   # also rows written before the shattered-slab rule
     return rows
 
 
@@ -171,7 +172,9 @@ CSV columns
   Corner_break-L/M/H, Linear_cracking-L/M/H, Patch-L/M/H, Piece, Scaling-L/M/H, Spalling-L/M/H
                                         number of each distress and severity on the slab
   Divided_slab-L/M/H                    1 if the slab is divided (4 or more pieces): the severity from the
-                                        number of pieces and the severity of most of its cracks (MTC manual)
+                                        number of pieces and the severity of most of its cracks (MTC manual).
+                                        A Divided_slab-M or -H slab is a shattered slab: no other distress is
+                                        counted for it (all other columns 0; Piece is kept)
   overlay_image                         the slab's image: in all_slabs.csv relative to this folder,
                                         in <video>/slabs.csv relative to that video's folder
 """

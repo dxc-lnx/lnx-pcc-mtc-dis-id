@@ -283,7 +283,7 @@ void write_slabs_reviewed(const Video& v, const JointSet& js, const std::vector<
     row.insert(QStringLiteral("entry_lon"), coord(f_in, false));
     row.insert(QStringLiteral("exit_lat"), coord(f_out, true));
     row.insert(QStringLiteral("exit_lon"), coord(f_out, false));
-    const QHash<QString, int> n = final_counts(auto_counts[i], state.adjustments(s.key()));
+    const QHash<QString, int> n = shattered_counts(final_counts(auto_counts[i], state.adjustments(s.key())));
     for (auto it = n.begin(); it != n.end(); ++it) row.insert(it.key(), QString::number(it.value()));
     QString image = new_images.value(s.key());
     const auto m = ai_key.match(s.key());
