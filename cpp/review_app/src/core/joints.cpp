@@ -576,14 +576,21 @@ QString match_joint_polygon(const JointSet& js, int frame, const Line& line) {
     if (js.tracked(i) && js.first_frame(i) <= frame && frame <= js.last_frame(i)) seen.push_back(js.y_at(i, frame, cx));
   }
   std::sort(seen.begin(), seen.end());
+  // tiers: 0 tracked and seen on this frame, 1 tracked but estimated, 2 drawn on one frame only. The first tier
+  // with a joint within its tolerance wins (an estimate's tolerance grows with distance, so it must not outrank a
+  // joint seen right there); within a tier, the smallest error / tolerance
   QString best;
-  double best_ratio = 1 + 1e-9;  // error / tolerance: at most 1, the smallest wins
+  int best_tier = 3;
+  double best_ratio = 0;
   for (int i = 0; i < js.size(); ++i) {
     double err, tol;
+    int tier;
     if (js.tracked(i)) {
       const double pred = js.y_at(i, frame, cx);
       err = std::abs(pred - y);
-      if (js.first_frame(i) <= frame && frame <= js.last_frame(i)) {
+      const bool here = js.first_frame(i) <= frame && frame <= js.last_frame(i);
+      tier = here ? 0 : 1;
+      if (here) {
         // seen here: within 20 px, or 30% of the gap to the next seen joint on the line's side
         tol = 20;
         const auto it = std::lower_bound(seen.begin(), seen.end(), pred);
@@ -602,8 +609,11 @@ QString match_joint_polygon(const JointSet& js, int frame, const Line& line) {
       if ((frame > k && dy < -5) || (frame < k && dy > 5)) continue;
       err = std::abs(dy);
       tol = js.vmax() * std::abs(frame - k) + 20;
+      tier = 2;
     }
-    if (err / tol < best_ratio) best_ratio = err / tol, best = js.key(i);
+    if (err > tol) continue;
+    if (tier < best_tier || (tier == best_tier && err / tol < best_ratio))
+      best_tier = tier, best_ratio = err / tol, best = js.key(i);
   }
   return best;
 }

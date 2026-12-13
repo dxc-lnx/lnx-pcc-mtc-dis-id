@@ -764,7 +764,12 @@ void Canvas::mousePressEvent(QMouseEvent* event) {
   }
   if (tool_ == Tool::Joint && mode_ != DisplayMode::Ai) {
     if (event->button() == Qt::RightButton) {
+      const bool drawing = joint_a_.has_value() || !drag_key_.isEmpty();
       cancel_joint();
+      if (!drawing) {  // on a joint line: its menu (delete, remove keyframe, same joint as)
+        if (const auto hit = hit_joint(event->position()))
+          emit joint_context(hit->joint->key, event->globalPosition().toPoint());
+      }
     } else if (event->button() == Qt::LeftButton) {
       const QPointF sp = clamp_to_image(mapToScene(event->position().toPoint()));
       if (!joint_a_) {  // on a joint: drag its line (move it) or one end (tilt it) on this frame
@@ -907,8 +912,9 @@ void Canvas::finish_cycle_click(QMouseEvent* event) {
     last_click_.reset();
     return;
   }
-  const bool again = last_click_ && QLineF(*last_click_, press_pos_).length() < 4;
-  last_click_ = press_pos_;
+  // the same image point (kept in scene coords: the view may scroll or resize between clicks), within 4 px
+  const bool again = last_click_ && QLineF(mapFromScene(*last_click_), press_pos_).length() < 4;
+  last_click_ = mapToScene(press_pos_.toPoint());
   const std::vector<PolygonItem*> under = polygons_at(press_pos_);
   const int n = static_cast<int>(under.size());
   if (n < 2) return;

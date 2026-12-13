@@ -25,7 +25,8 @@ SlabPanel::SlabPanel(QWidget* parent) : QWidget(parent) {
   auto* joints = new QGroupBox(QStringLiteral("Joints"));
   add_joint_ = new QPushButton(QStringLiteral("Add / move joint (J)"));
   add_joint_->setToolTip(QStringLiteral(
-      "On this frame: click two ends to add a missed joint; drag any joint line to move it, or an end to tilt it.\n"
+      "On this frame: click two ends to add a missed joint; drag any joint line to move it, or an end to tilt it;\n"
+      "right-click a joint line to delete it, remove its keyframe here, or make it the same joint as another.\n"
       "Adding or editing a Transverse_joint polygon also moves its joint here."));
   delete_ = new QToolButton;
   delete_->setText(QStringLiteral("Delete joint"));

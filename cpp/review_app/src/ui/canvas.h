@@ -176,6 +176,7 @@ class Canvas : public QGraphicsView {
   void sam_accepted();  // SAM polygon(s) added: main window returns to the Select tool
   void joint_drawn(const dr::Line& line);                    // Joint tool: two clicks (image px)
   void joint_moved(const QString& key, const dr::Line& line);  // Joint tool: a joint dragged on this frame
+  void joint_context(const QString& key, const QPoint& global_pos);  // Joint tool: a joint line right-clicked
 
  protected:
   void wheelEvent(QWheelEvent* event) override;
@@ -240,7 +241,7 @@ class Canvas : public QGraphicsView {
   QPointF drag_start_;
   int drag_end_ = -1;                               // -1: the whole line, 0: its left end, 1: its right end
   // Select/Edit: clicking the same spot again selects the next polygon under the cursor (overlapping polygons)
-  std::optional<QPointF> last_click_;  // view position of the last plain click
+  std::optional<QPointF> last_click_;  // scene (image) position of the last plain click
   QPointF press_pos_;
   QSet<qint64> sel_at_press_;
   bool cycle_press_ = false;

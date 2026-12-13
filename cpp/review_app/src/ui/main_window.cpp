@@ -24,6 +24,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QMenu>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -595,6 +596,7 @@ void MainWindow::connect_signals() {
   connect(tree_, &SlabTree::slab_activated, this, &MainWindow::select_slab);
   connect(canvas_, &Canvas::joint_drawn, this, &MainWindow::add_joint);
   connect(canvas_, &Canvas::joint_moved, this, &MainWindow::move_joint);
+  connect(canvas_, &Canvas::joint_context, this, &MainWindow::joint_menu);
   connect(canvas_, &Canvas::changed, this, &MainWindow::check_added_polygons);
   // queued: placing the joint reloads the canvas, which must not happen inside its own signal
   connect(canvas_, &Canvas::changed, this, &MainWindow::follow_joint_polygons, Qt::QueuedConnection);
@@ -1538,6 +1540,66 @@ void MainWindow::remove_keyframe(const QString& key, int video_frame) {
     return;
   }
   apply_edits(e, QStringLiteral("Remove keyframe %1 frame %2").arg(key).arg(video_frame));
+}
+
+void MainWindow::merge_drawn(const QString& from, const QString& into) {
+  VideoState* st = state();
+  if (!st || !require_editable() || from == into || !from.startsWith(u'M')) return;
+  const JointSet& js = *st->joints;
+  const int target = js.index_of(into);
+  if (target < 0) return;
+  JointEdits e = st->edits;
+  const auto it = std::find_if(e.manual.begin(), e.manual.end(), [&](const ManualJoint& m) { return m.key == from; });
+  if (it == e.manual.end()) return;
+  const std::vector<Keyframe> keys = it->keys;
+  e.manual.erase(it);
+  for (const Keyframe& k : keys) {
+    if (!js.detected(target, k.frame)) set_joint_line(e, into, k.frame, k.line);  // its own line wins
+  }
+  apply_edits(e, QStringLiteral("%1 is the same joint as %2").arg(from, into));
+  statusBar()->showMessage(QStringLiteral("%1 merged into %2. Ctrl+Alt+Z undoes it.").arg(from, into), 6000);
+}
+
+void MainWindow::joint_menu(const QString& key, const QPoint& global_pos) {
+  VideoState* st = state();
+  const Video* vid = video();
+  if (!st || !vid || frame_ < 0) return;
+  const JointSet& js = *st->joints;
+  if (js.index_of(key) < 0) return;
+  const int vf = frame_, p = vid->processed(vf);
+  const bool editable = !st->locked;
+  auto* menu = new QMenu(this);
+  menu->setObjectName(QStringLiteral("joint_menu"));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  menu->setToolTipsVisible(true);
+  menu->addAction(QStringLiteral("Delete joint %1").arg(key), this, [this, key] { delete_joint(key); })->setEnabled(editable);
+  // its keyframe (drawn joint) or placed frame (AI joint) on this frame
+  bool here = false, drawn_here = false;
+  for (const ManualJoint& m : st->edits.manual) {
+    if (m.key != key) continue;
+    for (const Keyframe& k : m.keys) here = here || k.frame == p;
+    drawn_here = !m.keys.empty() && m.keys.front().frame == p;
+  }
+  if (const auto pl = st->edits.placed.find(key); pl != st->edits.placed.end()) {
+    for (const Keyframe& k : pl->second) here = here || k.frame == p;
+  }
+  if (here) {
+    QAction* rm = menu->addAction(QStringLiteral("Remove keyframe on frame %1").arg(vf), this,
+                                  [this, key, vf] { remove_keyframe(key, vf); });
+    rm->setEnabled(editable && !drawn_here);
+    if (drawn_here) rm->setToolTip(QStringLiteral("Where the joint was drawn: delete the joint, or drag it here"));
+  }
+  if (key.startsWith(u'M')) {  // a drawn joint can join another joint drawn on this frame
+    QMenu* same = menu->addMenu(QStringLiteral("Same joint as"));
+    const SlabDef* slab = slab_ >= 0 && slab_ < static_cast<int>(st->slabs.size()) ? &st->slabs[slab_] : nullptr;
+    QStringList others;
+    for (const JointDraw& j : joint_lines(*vid, js, slab, p)) {
+      if (j.key != key && !others.contains(j.key)) others << j.key;
+    }
+    for (const QString& o : others) same->addAction(o, this, [this, key, o] { merge_drawn(key, o); });
+    same->setEnabled(editable && !others.isEmpty());
+  }
+  menu->popup(global_pos);
 }
 
 void MainWindow::go_to_frame(int video_frame) {

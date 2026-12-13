@@ -25,7 +25,9 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
      any joint is off on a frame (an AI joint too, also one still waiting on the top or bottom row), turn on
      **J** and drag it there: its line moves it, an end handle tilts it. Each drag places the joint on that frame
      (solid line). **Keyframes** lists the slab's placed frames, goes to one, or removes one (not the frame where
-     a joint was drawn: drag it there instead).
+     a joint was drawn: drag it there instead). With **J** on, right-click any joint line on the frame (not only
+     the slab's) to delete it, remove its keyframe on this frame, or make a drawn joint the *same joint as*
+     another one on the frame (its keyframes move there).
    - **Transverse_joint polygons move their joint**: adding, pasting or editing one places the matching joint
      on its centre line on that frame: the joint whose position (seen, or carried on from where it was seen)
      is closest, if close enough; else it adds a joint. The status bar says which; Ctrl+Alt+Z undoes it.
