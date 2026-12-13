@@ -245,6 +245,7 @@ void Canvas::set_joint_lines(const std::vector<JointDraw>& lines) {
       }
     }
   }
+  for (QGraphicsItem* it : joint_items_) it->setVisible(show_polygons_);  // Hide Polygons hides joints too
 }
 
 void Canvas::cancel_joint() {
@@ -454,6 +455,8 @@ void Canvas::set_show_labels(bool show) {
 void Canvas::set_polygons_visible(bool visible) {
   if (visible == show_polygons_) return;
   show_polygons_ = visible;
+  if (!visible) cancel_joint();  // no half-drawn joint left on the bare pavement
+  for (QGraphicsItem* it : joint_items_) it->setVisible(visible);
   rebuild();
   emit polygons_visibility_changed(visible);
 }
@@ -770,6 +773,7 @@ void Canvas::mousePressEvent(QMouseEvent* event) {
     return;
   }
   if (tool_ == Tool::Joint && mode_ != DisplayMode::Ai) {
+    if (!show_polygons_) set_polygons_visible(true);  // never edit joints invisibly
     if (event->button() == Qt::RightButton) {
       const bool drawing = joint_a_.has_value() || !drag_key_.isEmpty();
       cancel_joint();

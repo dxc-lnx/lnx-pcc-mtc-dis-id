@@ -54,7 +54,7 @@ const char* kShortcutsHtml = R"(
 <tr><td><b>F1</b></td><td>AI only (read-only)</td></tr>
 <tr><td><b>F2</b></td><td>AI vs Human side by side (AI left, read-only; reviewed right, editable)</td></tr>
 <tr><td><b>F3</b></td><td>Human only (reviewed polygons)</td></tr>
-<tr><td><b>L</b> / <b>H</b></td><td>Class labels / hide all polygons</td></tr>
+<tr><td><b>L</b> / <b>H</b></td><td>Class labels / hide all polygons and joint lines</td></tr>
 <tr><td><b>Shift+H</b> / <b>Ctrl+Shift+H</b></td><td>Hide the selected polygons / show them again</td></tr>
 </table>
 <h3>Polygon tools</h3>

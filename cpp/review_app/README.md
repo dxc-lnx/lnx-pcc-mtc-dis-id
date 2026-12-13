@@ -56,7 +56,8 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
    per frame for retraining (*File › Export Training Labels…*, below) and never change the counts directly (a
    Transverse_joint polygon moves its joint, step 4).
    Where polygons overlap, click the same spot again to select the next one underneath (then back to the top
-   one); **Shift+H** hides the selected polygon, **Ctrl+Shift+H** shows it again. **Merge** joins selected
+   one); **Shift+H** hides the selected polygon, **Ctrl+Shift+H** shows it again. **H** hides all polygons and
+   joint lines to see the bare pavement (an edit or a click with the Joint tool shows them again). **Merge** joins selected
    polygons of one class that overlap or touch. **Clean Pieces** divides every Piece on the frame that a
    Linear_cracking or Transverse_joint polygon crosses into its parts (the crack area removed between them;
    slivers under 3% of the piece or 100 px² dropped). A piece a crack only enters, or lies inside, is left as

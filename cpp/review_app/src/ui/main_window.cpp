@@ -411,7 +411,7 @@ void MainWindow::build_actions() {
     ai_canvas_->set_show_labels(c);
   });
   a_show_polys_ = act(QStringLiteral("&Hide Polygons"), nullptr, {KS("H")},
-                      QStringLiteral("Hide / show all polygons to see the bare pavement"), true);
+                      QStringLiteral("Hide / show all polygons and joint lines to see the bare pavement"), true);
   connect(a_show_polys_, &QAction::toggled, this, [this](bool hide) { canvas_->set_polygons_visible(!hide); });
   a_shortcuts_ = act(QStringLiteral("&Keyboard Shortcuts"), [this] { ShortcutsDialog(this).exec(); }, {KS("F11")});
 
