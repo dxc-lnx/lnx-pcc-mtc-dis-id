@@ -13,7 +13,9 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
    exported by default). Put `output/<project>` in the shared folder.
 2. Open `output/<project>` in PCC Review. The left panel lists the videos and their slabs (a slab is the stretch
    between two transverse joints), with a GPS length estimate; slabs over the long-slab length (Settings,
-   default 30 ft) get ⚠ and the *Long* filter.
+   default 30 ft) get ⚠ and the *Long* filter. The dropdown right of *Show* lists the reviewers named on the
+   slabs: pick one to see only the slabs that reviewer last marked reviewed, flagged, or changed the counts of
+   (together with the *Show* choice, e.g. *Flagged* + a name).
 3. Pick a slab. The scrubber steps (← →) or plays (**P**) through the slab's exported frames; it opens on the
    frame where the slab is most centred. The slab's two joints are drawn in yellow (dashed = estimated where the
    model didn't detect it on that frame; drawn on the bottom/top row once passed / before seen).

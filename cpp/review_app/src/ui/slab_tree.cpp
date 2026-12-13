@@ -8,6 +8,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 namespace dr {
@@ -30,6 +31,11 @@ SlabTree::SlabTree(QWidget* parent) : QWidget(parent) {
   filter_ = new QComboBox;
   filter_->addItems({kSlabFilterAll, kSlabFilterUnreviewed, kSlabFilterReviewed, kSlabFilterFlagged, kSlabFilterLong});
   filter_->setToolTip(QStringLiteral("Show only these slabs (Long: over the long-slab length in Settings)"));
+  user_ = new QComboBox;
+  user_->addItem(kUserFilterAll);
+  user_->setToolTip(QStringLiteral("Show only the slabs this reviewer last marked reviewed, flagged or changed the "
+                                   "counts of"));
+  user_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   tree_ = new QTreeWidget;
   tree_->setHeaderHidden(true);
   tree_->setColumnCount(1);
@@ -37,11 +43,15 @@ SlabTree::SlabTree(QWidget* parent) : QWidget(parent) {
   auto* top = new QHBoxLayout;
   top->addWidget(new QLabel(QStringLiteral("Show:")));
   top->addWidget(filter_, 1);
+  top->addWidget(user_, 1);
   auto* lay = new QVBoxLayout(this);
   lay->setContentsMargins(2, 2, 2, 2);
   lay->addLayout(top);
   lay->addWidget(tree_, 1);
   connect(filter_, &QComboBox::currentIndexChanged, this, [this](int) { apply_filter(); });
+  connect(user_, &QComboBox::currentIndexChanged, this, [this](int) {
+    if (!updating_) apply_filter();
+  });
   connect(tree_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item, QTreeWidgetItem*) {
     if (updating_ || !item || !item->parent()) return;
     emit slab_activated(tree_->indexOfTopLevelItem(item->parent()), item->parent()->indexOfChild(item));
@@ -52,6 +62,7 @@ void SlabTree::set_videos(const QStringList& names, const QStringList& errors) {
   updating_ = true;
   tree_->clear();
   rows_.assign(names.size(), {});
+  update_users();
   for (int i = 0; i < names.size(); ++i) {
     auto* item = new QTreeWidgetItem(tree_, {names[i]});
     if (!errors.value(i).isEmpty()) {
@@ -82,8 +93,31 @@ void SlabTree::set_slabs(int video, const std::vector<SlabRow>& rows) {
   top->setText(0, QStringLiteral("%1  %2/%3 reviewed").arg(name).arg(reviewed).arg(rows.size()));
   top->setExpanded(true);
   if (cur_slab >= 0 && cur_slab < top->childCount()) tree_->setCurrentItem(top->child(cur_slab));
+  update_users();
   updating_ = false;
   apply_filter();
+}
+
+// The reviewers named on any slab, sorted, after "All users"; the chosen one stays chosen while it is listed
+void SlabTree::update_users() {
+  QStringList names;
+  for (const auto& video : rows_) {
+    for (const SlabRow& r : video) {
+      if (!r.reviewer.isEmpty() && !names.contains(r.reviewer)) names << r.reviewer;
+    }
+  }
+  names.sort(Qt::CaseInsensitive);
+  names.prepend(kUserFilterAll);
+  QStringList now;
+  for (int i = 0; i < user_->count(); ++i) now << user_->itemText(i);
+  if (now == names) return;
+  const QString chosen = user_->currentText();
+  const bool was = updating_;
+  updating_ = true;
+  user_->clear();
+  user_->addItems(names);
+  user_->setCurrentIndex(std::max(0, static_cast<int>(names.indexOf(chosen))));
+  updating_ = was;
 }
 
 QTreeWidgetItem* SlabTree::slab_item(int video, int slab) const {
@@ -109,6 +143,8 @@ bool SlabTree::accepts(int video, int slab) const {
   if (video < 0 || video >= static_cast<int>(rows_.size()) || slab < 0 || slab >= static_cast<int>(rows_[video].size()))
     return false;
   const SlabRow& r = rows_[video][slab];
+  const QString user = user_->currentText();
+  if (user != kUserFilterAll && r.reviewer != user) return false;
   const QString f = filter_->currentText();
   if (f == kSlabFilterUnreviewed) return !r.reviewed;
   if (f == kSlabFilterReviewed) return r.reviewed;

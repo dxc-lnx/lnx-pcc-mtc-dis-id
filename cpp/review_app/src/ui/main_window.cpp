@@ -743,7 +743,8 @@ void MainWindow::refresh_tree(int v) {
   for (const SlabDef& s : st->slabs) {
     const SlabStatus status = st->review->status(s.key());
     rows.push_back({s.near, s.far, slab_length_ft(vid, *st->joints, s), status.status == QStringLiteral("reviewed"),
-                    status.flagged, !st->review->adjustments(s.key()).isEmpty(), slab_changed(s, st->edits)});
+                    status.flagged, !st->review->adjustments(s.key()).isEmpty(), slab_changed(s, st->edits),
+                    status.reviewer});
   }
   tree_->set_slabs(v, rows);
 }
