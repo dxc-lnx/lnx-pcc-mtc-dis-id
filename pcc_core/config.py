@@ -14,6 +14,10 @@ DISTRESS_COLUMNS = [
     'Scaling-H', 'Scaling-L', 'Scaling-M',
     'Spalling-H', 'Spalling-L', 'Spalling-M',
 ]
+# Divided slab severity, computed per slab from the counts above (counting.divided_slab_level), not detected.
+DIVIDED_COLUMNS = ['Divided_slab-H', 'Divided_slab-L', 'Divided_slab-M']
+# The per-slab count columns of slabs.csv, in order.
+SLAB_COLUMNS = DISTRESS_COLUMNS[:3] + DIVIDED_COLUMNS + DISTRESS_COLUMNS[3:]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / 'configs' / 'default.yaml'

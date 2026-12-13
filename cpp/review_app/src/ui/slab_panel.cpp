@@ -8,6 +8,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
+#include <QTextDocument>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -82,6 +83,17 @@ SlabPanel::SlabPanel(QWidget* parent) : QWidget(parent) {
     connect(plus, &QToolButton::clicked, this, [this, cls] { emit adjust(cls, +1); });
     ++row;
   }
+  divided_ = new QLabel;
+  divided_->setTextFormat(Qt::RichText);
+  divided_->setToolTip(QStringLiteral(
+      "Computed from the counts above (MTC manual): a slab with 4 or more Piece and at least one Linear_cracking or "
+      "Corner_break is divided. Its severity comes from the number of pieces and the severity with the most cracks "
+      "(Linear_cracking + Corner_break; a tie counts as the higher):\n"
+      "  most cracks L: 4-5 pieces L, 6-8 L, more than 8 M\n"
+      "  most cracks M: 4-5 pieces L, 6-8 M, more than 8 H\n"
+      "  most cracks H: 4-5 pieces M, 6-8 H, more than 8 H\n"
+      "Change it with the Piece and crack counts. Saved as the Divided_slab-H/L/M columns."));
+  grid_->addWidget(divided_, row, 0, 1, 5);
 
   prompt_ = new QWidget;
   auto* pl = new QHBoxLayout(prompt_);
@@ -149,6 +161,20 @@ void SlabPanel::set_data(const SlabPanelData& d) {
     value_[cls]->setStyleSheet(f != a ? QStringLiteral("font-weight: bold; color: #c06000;") : QString());
     auto_[cls]->setText(f != a ? QStringLiteral("(auto %1)").arg(a) : QString());
   }
+  {
+    const QString level = divided_level(d.finals), auto_level = divided_level(d.autos);
+    const auto n = [&](const char* cls, const QString& sev) { return d.finals.value(QString::fromLatin1(cls) + sev); };
+    const QString why = QStringLiteral("%1 pieces; cracks L %2 · M %3 · H %4")
+                            .arg(d.finals.value(QStringLiteral("Piece")))
+                            .arg(n("Linear_cracking-", "L") + n("Corner_break-", "L"))
+                            .arg(n("Linear_cracking-", "M") + n("Corner_break-", "M"))
+                            .arg(n("Linear_cracking-", "H") + n("Corner_break-", "H"));
+    QString text = QStringLiteral("Divided slab: <b>%1</b>&nbsp; <span style='color: gray;'>(%2)</span>")
+                       .arg(level.isEmpty() ? QStringLiteral("no") : level, why);
+    if (level != auto_level)
+      text += QStringLiteral(" <span style='color: #c06000;'>(auto %1)</span>").arg(auto_level.isEmpty() ? QStringLiteral("no") : auto_level);
+    divided_->setText(text);
+  }
   for (QToolButton* b : std::as_const(count_buttons_)) b->setEnabled(d.editable);
   for (QWidget* w : {static_cast<QWidget*>(add_joint_), static_cast<QWidget*>(reviewed_), static_cast<QWidget*>(flag_),
                      static_cast<QWidget*>(reset_)})
@@ -186,6 +212,12 @@ void SlabPanel::set_data(const SlabPanelData& d) {
 }
 
 bool SlabPanel::prompt_visible() const { return !prompt_->isHidden(); }
+
+QString SlabPanel::divided_text() const {
+  QTextDocument doc;
+  doc.setHtml(divided_->text());
+  return doc.toPlainText();
+}
 
 void SlabPanel::show_count_prompt(const QString& cls) {
   if (!data_.editable || !counted_columns().contains(cls)) return;

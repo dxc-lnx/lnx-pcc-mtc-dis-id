@@ -52,4 +52,27 @@ const QStringList& counted_columns() {
   return cols;
 }
 
+const QStringList& divided_columns() {
+  static const QStringList cols{QStringLiteral("Divided_slab-H"), QStringLiteral("Divided_slab-L"),
+                                QStringLiteral("Divided_slab-M")};
+  return cols;
+}
+
+QString divided_level(const QHash<QString, int>& counts) {
+  const int pieces = counts.value(QStringLiteral("Piece"));
+  const QString sev[] = {QStringLiteral("H"), QStringLiteral("M"), QStringLiteral("L")};  // higher first: wins ties
+  int cracks[3], total = 0;
+  for (int i = 0; i < 3; ++i) {
+    cracks[i] = counts.value(QStringLiteral("Linear_cracking-") + sev[i]) + counts.value(QStringLiteral("Corner_break-") + sev[i]);
+    total += cracks[i];
+  }
+  if (pieces < 4 || total <= 0) return {};
+  int major = 0;
+  for (int i = 1; i < 3; ++i) {
+    if (cracks[i] > cracks[major]) major = i;
+  }
+  static const char* table[3][3] = {{"M", "H", "H"}, {"L", "M", "H"}, {"L", "L", "M"}};  // rows H, M, L
+  return QString::fromLatin1(table[major][pieces <= 5 ? 0 : pieces <= 8 ? 1 : 2]);
+}
+
 }  // namespace dr

@@ -10,8 +10,8 @@ from pathlib import Path
 import cv2
 
 from . import legacy_tracking as lt
-from .config import DISTRESS_COLUMNS, PipelineConfig
-from .counting import count_slab_distresses
+from .config import DISTRESS_COLUMNS, SLAB_COLUMNS, PipelineConfig
+from .counting import count_slab_distresses, divided_slab_columns
 from .gps import GpsTrack, load_track
 from .joint_run import (GPS_CSV, JointRecorder, render_slab_overlays, write_frame_csvs, write_gps_csv,
                         write_joint_csvs)
@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 CSV_NAME = 'slabs.csv'
 CSV_COLUMNS = (['video', 'slab_id', 'entrance_frame', 'exit_frame', 'entrance_time_s', 'exit_time_s',
                 'entry_lat', 'entry_lon', 'exit_lat', 'exit_lon']
-               + DISTRESS_COLUMNS + ['overlay_image'])
+               + SLAB_COLUMNS + ['overlay_image'])
 ESC_KEY = 27
 
 
@@ -64,6 +64,7 @@ class _CsvRows:
         if extra:
             log.warning("Slab %s has classes outside the CSV columns: %s", slab_id, sorted(extra))
         row.update({k: counts.get(k, 0) for k in DISTRESS_COLUMNS})
+        row.update(divided_slab_columns(counts))
         self.rows.append(row)
 
     def write(self, path: Path) -> None:

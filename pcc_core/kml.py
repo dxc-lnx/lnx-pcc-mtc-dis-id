@@ -17,7 +17,7 @@ from typing import Callable
 from urllib.parse import quote, unquote
 from xml.sax.saxutils import escape
 
-from .config import DISTRESS_COLUMNS
+from .config import SLAB_COLUMNS
 
 KML_NS = 'http://www.opengis.net/kml/2.2'
 STAR_ICON = 'http://maps.google.com/mapfiles/kml/shapes/star.png'
@@ -49,7 +49,7 @@ class VideoTrack:
 def worst_severity(counts: dict[str, int]) -> str:
     """Highest severity (L < M < H) with a non-zero count; 'none' if none. Piece has no severity."""
     worst = 'none'
-    for col in DISTRESS_COLUMNS:
+    for col in SLAB_COLUMNS:
         sev = col.rsplit('-', 1)[-1]
         if sev in ('L', 'M', 'H') and counts.get(col, 0) > 0 and \
                 _SEVERITY_ORDER.index(sev) > _SEVERITY_ORDER.index(worst):
@@ -98,7 +98,7 @@ def _box_center(piece: list[SlabPoint]) -> SlabPoint:
 
 def _description(s: SlabPoint, href: str | None) -> str:
     rows = ''.join(f"<tr><td>{escape(k)}</td><td align='right'>{v}</td></tr>"
-                   for k in DISTRESS_COLUMNS if (v := s.counts.get(k, 0)) > 0)
+                   for k in SLAB_COLUMNS if (v := s.counts.get(k, 0)) > 0)
     html = [f"<b>{escape(s.video)}</b> &middot; slab {s.slab_id} &middot; t = {s.exit_time_s:.1f} s<br>",
             f"<table border='1' cellpadding='3' style='border-collapse:collapse'>{rows}</table>" if rows
             else "<i>no distresses</i>"]

@@ -50,6 +50,8 @@ class SlabPanel : public QWidget {
   // "Added <class> – count it? [+1]" after the reviewer adds a polygon of a counted class
   void show_count_prompt(const QString& cls);
   bool prompt_visible() const;
+  // The read-only divided-slab row, e.g. "Divided slab: M  (6 pieces; cracks L 0 · M 2 · H 0)"
+  QString divided_text() const;
 
  signals:
   void adjust(const QString& cls, int delta);
@@ -68,6 +70,7 @@ class SlabPanel : public QWidget {
   QLabel *title_, *info_, *status_;
   QGridLayout* grid_;
   QHash<QString, QLabel*> value_, auto_;
+  QLabel* divided_;
   QList<QToolButton*> count_buttons_;
   QPushButton *add_joint_, *reviewed_, *flag_, *reset_;
   QToolButton *delete_, *same_, *fragment_, *keyframes_;

@@ -4,7 +4,8 @@
 //   joints_reviewed.json {"version": 1, "deleted": [...], "same": [[...]], "promoted": [track ids],
 //                         "manual": [{"key", "keys": [{"frame", "xl", "yl", "xr", "yr"}]}], "next_manual": n,
 //                         "log": [{"time", "reviewer", "what"}]}   (frames are video frames on disk)
-//   slabs_reviewed.csv   the reviewed slabs, exactly the columns and formats of slabs.csv
+//   slabs_reviewed.csv   the reviewed slabs, the columns and formats of slabs.csv (plus Divided_slab-H/L/M when an
+//                        older slabs.csv lacks them)
 // Saving re-reads review_status.json and merges per slab key, so another writer's entries are kept.
 #pragma once
 
@@ -82,13 +83,15 @@ bool is_locked_by_other(const QString& video_dir, const QString& reviewer, QStri
 double slab_length_ft(const Video& video, const JointSet& joints, const SlabDef& slab);
 
 // slabs_reviewed.csv: one row per slab (slab_id = its index), the columns and number formats of slabs.csv,
-// counts = auto + adjustment. overlay_image: the AI slab's image when the slab is an AI slab (J<k>|J<k+1>),
+// counts = auto + adjustment; Divided_slab-H/L/M from the final counts (inserted after Corner_break-M when the
+// AI's slabs.csv predates them). overlay_image: the AI slab's image when the slab is an AI slab (J<k>|J<k+1>),
 // else new_images[slab key] (relative to the video folder), else empty.
 void write_slabs_reviewed(const Video& video, const JointSet& joints, const std::vector<SlabDef>& slabs,
                           const std::vector<QHash<QString, int>>& auto_counts, const ReviewState& state,
                           const QHash<QString, QString>& new_images, const QString& path);
 
-// The final count of each counted class for one slab (auto + adjustment, never below 0).
+// The final count of each counted class for one slab (auto + adjustment, never below 0), and the Divided_slab-H/L/M
+// columns from those counts (1 for the slab's divided_level, else 0).
 QHash<QString, int> final_counts(const QHash<QString, int>& auto_count, const QHash<QString, int>& adjustment);
 
 }  // namespace dr

@@ -17,7 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .cli import merge_csvs
-from .config import DISTRESS_COLUMNS
+from .config import DIVIDED_COLUMNS, SLAB_COLUMNS
+from .counting import divided_slab_columns
 from .kml import SlabPoint, VideoTrack, build_kml, verify_kml_image_hrefs, write_kmz
 
 
@@ -50,7 +51,20 @@ def load_video_results(video_dir: Path) -> list[dict]:
     """Per-slab rows for one video: the review app's review/slabs_reviewed.csv when it exists, else slabs.csv."""
     src = video_dir / REVIEWED_CSV if (video_dir / REVIEWED_CSV).is_file() else video_dir / 'slabs.csv'
     with open(src, newline='', encoding='utf-8') as f:
-        return list(csv.DictReader(f))
+        rows = list(csv.DictReader(f))
+    for r in rows:   # results from before the Divided_slab columns: compute them from the row's counts
+        if any(c not in r for c in DIVIDED_COLUMNS):
+            r.update({c: str(v) for c, v in divided_slab_columns({k: _int(v) for k, v in r.items()}).items()})
+    return rows
+
+
+def upgrade_columns(header: list[str]) -> list[str]:
+    """A slabs.csv header with the Divided_slab columns (after Corner_break-M) when an older one lacks them."""
+    if all(c in header for c in DIVIDED_COLUMNS) or 'Corner_break-M' not in header:
+        return list(header)
+    rest = [c for c in header if c not in DIVIDED_COLUMNS]
+    i = rest.index('Corner_break-M') + 1
+    return rest[:i] + DIVIDED_COLUMNS + rest[i:]
 
 
 def bundle_rows(video_dir: Path) -> tuple[list[dict], dict[str, Path]]:
@@ -114,7 +128,7 @@ def video_track(video_dir: Path, rows: list[dict], images: dict[str, Path] | Non
         image = f"{video_dir.name}/{img}" if img and found else None
         slabs.append(SlabPoint(video=video_dir.name, slab_id=_int(r.get('slab_id')),
                                exit_time_s=_float(r.get('exit_time_s')) or 0.0, lat=lat, lon=lon,
-                               counts={c: _int(r.get(c)) for c in DISTRESS_COLUMNS}, image=image))
+                               counts={c: _int(r.get(c)) for c in SLAB_COLUMNS}, image=image))
     return VideoTrack(name=video_dir.name, slabs=slabs)
 
 
@@ -156,6 +170,8 @@ CSV columns
   exit_lat, exit_lon                    the map places each slab at its exit position
   Corner_break-L/M/H, Linear_cracking-L/M/H, Patch-L/M/H, Piece, Scaling-L/M/H, Spalling-L/M/H
                                         number of each distress and severity on the slab
+  Divided_slab-L/M/H                    1 if the slab is divided (4 or more pieces): the severity from the
+                                        number of pieces and the severity of most of its cracks (MTC manual)
   overlay_image                         the slab's image: in all_slabs.csv relative to this folder,
                                         in <video>/slabs.csv relative to that video's folder
 """
@@ -186,7 +202,7 @@ def _check_headers(finished: list[Path]) -> None:
     first = None
     for d in finished:
         with open(d / 'slabs.csv', newline='', encoding='utf-8') as f:
-            header = next(csv.reader(f), None)
+            header = upgrade_columns(next(csv.reader(f), None) or [])
         if first is None:
             first = (d, header)
         elif header != first[1]:
@@ -282,7 +298,7 @@ def build_deliverables(project: str, *, output_root: Path = Path('output'), deli
 
 def _csv_columns(video_dir: Path) -> list[str]:
     with open(video_dir / 'slabs.csv', newline='', encoding='utf-8') as f:
-        return next(csv.reader(f))
+        return upgrade_columns(next(csv.reader(f)))
 
 
 def _write_rows(path: Path, rows: list[dict], columns: list[str]) -> None:

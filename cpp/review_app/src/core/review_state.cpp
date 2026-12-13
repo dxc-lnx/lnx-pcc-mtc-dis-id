@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -245,6 +246,8 @@ double slab_length_ft(const Video& v, const JointSet& js, const SlabDef& slab) {
 QHash<QString, int> final_counts(const QHash<QString, int>& auto_count, const QHash<QString, int>& adjustment) {
   QHash<QString, int> out;
   for (const QString& c : counted_columns()) out.insert(c, std::max(0, auto_count.value(c) + adjustment.value(c)));
+  const QString level = divided_level(out);
+  for (const QString& c : divided_columns()) out.insert(c, !level.isEmpty() && c.endsWith(u'-' + level) ? 1 : 0);
   return out;
 }
 
@@ -252,7 +255,13 @@ void write_slabs_reviewed(const Video& v, const JointSet& js, const std::vector<
                           const std::vector<QHash<QString, int>>& auto_counts, const ReviewState& state,
                           const QHash<QString, QString>& new_images, const QString& path) {
   static const QRegularExpression ai_key(QStringLiteral(R"(^J(\d+)\|J(\d+)$)"));
-  const QStringList& cols = v.ai_slabs.columns;
+  QStringList cols = v.ai_slabs.columns;
+  if (std::any_of(divided_columns().begin(), divided_columns().end(), [&](const QString& c) { return !cols.contains(c); })) {
+    for (const QString& c : divided_columns()) cols.removeAll(c);  // a slabs.csv from before the Divided_slab columns
+    const int at = cols.indexOf(QStringLiteral("Corner_break-M"));
+    const int pos = at >= 0 ? at + 1 : std::max<int>(0, cols.indexOf(QStringLiteral("overlay_image")));
+    for (int i = divided_columns().size() - 1; i >= 0; --i) cols.insert(pos, divided_columns()[i]);
+  }
   const QString video = v.ai_slabs.rows.empty() ? v.name : v.ai_slabs.rows.front().value(QStringLiteral("video"));
   const auto coord = [&](int vf, bool lat) {
     const auto it = v.gps.constFind(vf);

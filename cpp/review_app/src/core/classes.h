@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QColor>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 
@@ -27,5 +28,15 @@ int class_id_by_name(const QString& name);
 
 // The per-slab count columns of slabs.csv, in order.
 const QStringList& counted_columns();
+
+// Divided slab severity, computed per slab from the counts (not a model class): Divided_slab-H, -L, -M, in
+// slabs.csv order (right after Corner_break-M).
+const QStringList& divided_columns();
+
+// "L", "M" or "H" when the slab is divided, else "". Mirrors pcc_core.counting.divided_slab_level: 4 or more
+// Piece and at least one crack; the majority severity is the one with the most Linear_cracking + Corner_break
+// (a tie goes to the higher one); the MTC table by pieces 4-5 / 6-8 / more than 8: L -> L L M, M -> L M H,
+// H -> M H H.
+QString divided_level(const QHash<QString, int>& counts);
 
 }  // namespace dr
