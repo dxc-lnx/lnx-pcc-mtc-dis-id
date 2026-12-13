@@ -95,18 +95,18 @@ TrimResult polygon_delete(Polygons& polys, const Points& region, double sx, doub
 
 namespace {
 
-// Same rule as cut(): the overlap must reach past the 1 px edge band of one of the two.
-bool overlaps(const Points& a, const Points& b, double sx, double sy) {
-  const cv::Rect roi = pixel_bounds(a, sx, sy) & pixel_bounds(b, sx, sy);
+// Overlapping or touching: the two rasterized polygons share a pixel or have neighbouring pixels (a shared edge
+// or vertex, allowing for rounding). An empty pixel between them everywhere keeps them apart.
+bool touches(const Points& a, const Points& b, double sx, double sy) {
+  cv::Rect ra = pixel_bounds(a, sx, sy);
+  ra = {ra.x - 1, ra.y - 1, ra.width + 2, ra.height + 2};
+  const cv::Rect roi = ra & pixel_bounds(b, sx, sy);
   if (roi.area() <= 0) return false;
-  cv::Mat ma = cv::Mat::zeros(roi.size(), CV_8U), mb = ma.clone(), core;
+  cv::Mat ma = cv::Mat::zeros(roi.size(), CV_8U), mb = ma.clone();
   fill_points(ma, a, sx, sy, roi.tl(), 255);
   fill_points(mb, b, sx, sy, roi.tl(), 255);
-  const cv::Mat k = cv::Mat::ones(3, 3, CV_8U);
-  cv::erode(mb, core, k);
-  if (cv::countNonZero(ma & core) >= kMinOverlapPx) return true;
-  cv::erode(ma, core, k);  // a thin crack inside a wide polygon has no core of its own
-  return cv::countNonZero(mb & core) >= kMinOverlapPx;
+  cv::dilate(ma, ma, cv::Mat::ones(3, 3, CV_8U));
+  return cv::countNonZero(ma & mb) > 0;
 }
 
 }  // namespace
@@ -125,7 +125,7 @@ MergeResult merge_overlapping(Polygons& polys, const QSet<qint64>& uids, double 
     for (size_t b = a + 1; b < cand.size(); ++b) {
       const Polygon &p = polys[cand[a]], &q = polys[cand[b]];
       if (p.cls != q.cls || find(a) == find(b)) continue;
-      if (overlaps(p.pts, q.pts, sx, sy)) parent[find(b)] = find(a);  // root = the group's first member
+      if (touches(p.pts, q.pts, sx, sy)) parent[find(b)] = find(a);  // root = the group's first member
     }
   }
   std::vector<std::vector<size_t>> groups(cand.size());  // by root; members in `polys` order
@@ -141,7 +141,12 @@ MergeResult merge_overlapping(Polygons& polys, const QSet<qint64>& uids, double 
     for (size_t i : g) fill_points(mask, polys[i].pts, sx, sy, roi.tl(), 255);
     const auto to_norm = [&](cv::Point q) { return cv::Point2d((q.x + roi.x) / sx, (q.y + roi.y) / sy); };
     std::vector<Points> rings = mask_to_rings(mask, kTraceEpsPx, kMinPieceArea, to_norm);
-    if (rings.size() != 1) continue;  // not expected for an overlapping group: leave it alone
+    if (rings.size() != 1) {
+      // touching pieces may meet only diagonally or along a hairline: close those seams, then trace again
+      cv::morphologyEx(mask, mask, cv::MORPH_CLOSE, cv::Mat::ones(3, 3, CV_8U));
+      rings = mask_to_rings(mask, kTraceEpsPx, kMinPieceArea, to_norm);
+    }
+    if (rings.size() != 1) continue;  // not expected for a touching group: leave it alone
     size_t keep = g[0];
     for (size_t i : g) {
       if (polys[i].origin) {

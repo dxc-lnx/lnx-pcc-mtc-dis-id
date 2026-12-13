@@ -22,9 +22,9 @@ struct TrimResult {
 TrimResult polygon_delete(Polygons& polys, const Points& region, double sx, double sy, const QString& user,
                           const QSet<int>& skip = {}, const QSet<qint64>& skip_uids = {});
 
-// Merge tool: among the polygons whose uid is in `uids`, every group with the same cls that overlaps (directly
-// or through a chain: A-B and B-C make one group) becomes a single polygon, the union of the group. Polygons
-// that only share an edge do not overlap. The merged polygon is a copy (new uid) of the group's first member
+// Merge tool: among the polygons whose uid is in `uids`, every group with the same cls that overlaps or touches
+// (shares an edge or a vertex; directly or through a chain: A-B and B-C make one group) becomes a single polygon,
+// the union of the group (1 px seams between touching pieces filled). A gap keeps polygons apart. The merged polygon is a copy (new uid) of the group's first member
 // that has an AI origin, else of its first member, and takes that member's place; holes become keyholes.
 // Every other polygon is kept exactly (same points and uid).
 struct MergeResult {

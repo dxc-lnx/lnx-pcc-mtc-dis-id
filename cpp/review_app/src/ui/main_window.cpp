@@ -327,7 +327,7 @@ void MainWindow::build_actions() {
   a_paste_next_ = act(QStringLiteral("Paste to &Next Frames…"), [this] { paste_to_next_frames(); }, {},
                       QStringLiteral("Paste the copied polygons into the following frames of this slab"));
   a_merge_ = act(QStringLiteral("&Merge"), [this] { merge_selected(); }, {},
-                 QStringLiteral("Merge the selected polygons that have the same class and overlap"));
+                 QStringLiteral("Merge the selected polygons that have the same class and overlap or touch"));
   a_duplicate_ = act(QStringLiteral("&Duplicate"), [this] { duplicate_selected(); }, {KS("Ctrl+D")});
   a_delete_ = act(QStringLiteral("&Delete"), [this] { delete_selected(); },
 #ifdef Q_OS_MACOS
@@ -1206,7 +1206,7 @@ void MainWindow::merge_selected() {
   }
   const MergeResult r = canvas_->merge_selected();
   statusBar()->showMessage(r.changed() ? QStringLiteral("Merged %1 polygons into %2.").arg(r.merged).arg(r.groups)
-                                       : QStringLiteral("Nothing to merge: different classes or no overlap."),
+                                       : QStringLiteral("Nothing to merge: different classes, or not touching."),
                            5000);
 }
 
