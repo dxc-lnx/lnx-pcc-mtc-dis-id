@@ -1,5 +1,6 @@
 #include "ui/canvas.h"
 
+#include "core/classes.h"
 #include "core/compare.h"
 #include "core/polygon_ops.h"
 #include "ui/polygon_item.h"
@@ -131,6 +132,7 @@ void Canvas::load(const QString& image_path, const NormScaleFn& scale_fn, Polygo
   const QTransform old_transform = transform();
   const QPointF old_center = mapToScene(viewport()->rect().center());
   cancel_draft();
+  last_click_.reset();
   const bool had_hidden = !hidden_uids_.isEmpty();
   hidden_uids_.clear();  // per frame
   // Forget item pointers before clear(): clear() emits selectionChanged, and the handlers must not
@@ -420,6 +422,7 @@ bool Canvas::set_tool(Tool tool) {
   cancel_draft();
   cancel_sam();
   cancel_joint();
+  last_click_.reset();
   const bool joint_handles = (tool_ == Tool::Joint) != (tool == Tool::Joint);
   tool_ = tool;
   if (joint_handles) {  // the manual joints' end handles show with the Joint tool only
@@ -813,6 +816,7 @@ void Canvas::mousePressEvent(QMouseEvent* event) {
     event->accept();
     return;
   }
+  note_cycle_press(event);
   QGraphicsView::mousePressEvent(event);
 }
 
@@ -868,6 +872,62 @@ void Canvas::mouseReleaseEvent(QMouseEvent* event) {
     return;
   }
   QGraphicsView::mouseReleaseEvent(event);
+  finish_cycle_click(event);
+}
+
+std::vector<PolygonItem*> Canvas::polygons_at(const QPointF& view_pos) const {
+  std::vector<PolygonItem*> out;
+  const QPointF sp = mapToScene(view_pos.toPoint());
+  for (QGraphicsItem* it : scene()->items(sp, Qt::IntersectsItemShape, Qt::DescendingOrder, viewportTransform())) {
+    auto* p = dynamic_cast<PolygonItem*>(it);
+    if (p && p->isVisible() && items_.value(p->uid()) == p) out.push_back(p);
+  }
+  return out;
+}
+
+// A plain left click with Select or Edit, not on a vertex handle: remember the selection it started from
+void Canvas::note_cycle_press(QMouseEvent* event) {
+  cycle_press_ = false;
+  if (event->button() != Qt::LeftButton || is_draw_tool(tool_) || mode_ == DisplayMode::Ai ||
+      (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)))
+    return;
+  const QList<QGraphicsItem*> top = items(event->position().toPoint());
+  if (!top.isEmpty() && dynamic_cast<VertexHandle*>(top.front())) return;
+  cycle_press_ = true;
+  press_pos_ = event->position();
+  sel_at_press_ = selected_uids();
+}
+
+// The same spot clicked again: the polygon under the one that was selected there (then back to the top one)
+void Canvas::finish_cycle_click(QMouseEvent* event) {
+  if (event->button() != Qt::LeftButton) return;
+  const bool click = cycle_press_ && QLineF(event->position(), press_pos_).length() < 4;
+  cycle_press_ = false;
+  if (!click) {
+    last_click_.reset();
+    return;
+  }
+  const bool again = last_click_ && QLineF(*last_click_, press_pos_).length() < 4;
+  last_click_ = press_pos_;
+  const std::vector<PolygonItem*> under = polygons_at(press_pos_);
+  const int n = static_cast<int>(under.size());
+  if (n < 2) return;
+  int i = -1;
+  if (again && sel_at_press_.size() == 1) {
+    for (int k = 0; k < n; ++k) {
+      if (under[k]->uid() == *sel_at_press_.begin()) i = k;
+    }
+  }
+  if (i < 0) {  // a first click here: Qt selected the top one
+    emit message(QStringLiteral("%1 polygons here: click again to select the one below.").arg(n));
+    return;
+  }
+  PolygonItem* next = under[(i + 1) % n];
+  select_uids({next->uid()});
+  emit message(QStringLiteral("Polygon %1 of %2 here: %3. Click again for the next.")
+                   .arg((i + 1) % n + 1)
+                   .arg(n)
+                   .arg(class_get(next->cls()).name));
 }
 
 void Canvas::mouseDoubleClickEvent(QMouseEvent* event) {
@@ -882,6 +942,7 @@ void Canvas::mouseDoubleClickEvent(QMouseEvent* event) {
     event->accept();
     return;
   }
+  note_cycle_press(event);  // a quick second click arrives as a double-click
   QGraphicsView::mouseDoubleClickEvent(event);
 }
 

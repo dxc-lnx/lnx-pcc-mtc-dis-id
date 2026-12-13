@@ -35,7 +35,9 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
 5. Check the counts: each counted class shows the auto count (the pipeline's rule on the new joints) and −/+ to
    correct it. Adding a polygon of a counted class offers *+1* for the slab.
 6. Fix polygons as in DistressReview (SAM, Polygon Delete, Add, Edit, Paste to Next Frames…); they are saved
-   per frame for retraining and never change the counts.
+   per frame for retraining and never change the counts directly (a Transverse_joint polygon moves its joint, step 4).
+   Where polygons overlap, click the same spot again to select the next one underneath (then back to the top
+   one); **Shift+H** hides the selected polygon, **Ctrl+Shift+H** shows it again.
 7. **Mark reviewed** (**R**) moves to the next unreviewed slab; **Flag** (**F**) asks for a second opinion.
 8. Back on the Linux machine: `make deliver PROJECT=<project>` ships the reviewed slabs.
 

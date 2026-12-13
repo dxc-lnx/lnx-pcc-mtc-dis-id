@@ -239,6 +239,14 @@ class Canvas : public QGraphicsView {
   Line drag_line_;
   QPointF drag_start_;
   int drag_end_ = -1;                               // -1: the whole line, 0: its left end, 1: its right end
+  // Select/Edit: clicking the same spot again selects the next polygon under the cursor (overlapping polygons)
+  std::optional<QPointF> last_click_;  // view position of the last plain click
+  QPointF press_pos_;
+  QSet<qint64> sel_at_press_;
+  bool cycle_press_ = false;
+  std::vector<PolygonItem*> polygons_at(const QPointF& view_pos) const;  // human layer, top first
+  void note_cycle_press(QMouseEvent* event);
+  void finish_cycle_click(QMouseEvent* event);
   struct JointHit {
     const JointDraw* joint;
     int end;  // as drag_end_
