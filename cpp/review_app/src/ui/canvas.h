@@ -238,6 +238,13 @@ class Canvas : public QGraphicsView {
   QString drag_key_;                                // Joint tool: manual joint being dragged
   Line drag_line_;
   QPointF drag_start_;
+  int drag_end_ = -1;                               // -1: the whole line, 0: its left end, 1: its right end
+  struct JointHit {
+    const JointDraw* joint;
+    int end;  // as drag_end_
+  };
+  std::optional<JointHit> hit_manual_joint(const QPointF& view_pos) const;  // a drawn (manual) joint's line or end
+  Line dragged_joint_line(const QPointF& scene_pos) const;
   void cancel_joint();
   void update_joint_preview(const Line& l);
   bool show_labels_ = true;

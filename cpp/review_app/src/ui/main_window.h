@@ -65,6 +65,8 @@ class MainWindow : public QMainWindow {
   void restore_fragment(int track);
   void add_joint(const Line& line);  // drawn on the current frame
   void move_joint(const QString& key, const Line& line);
+  void remove_keyframe(const QString& key, int video_frame);  // not where it was drawn
+  void go_to_frame(int video_frame);  // in the current slab, else a slab of the frame (one with a drawn joint first)
   void mark_reviewed();
   void flag_slab();
   void reset_slab();

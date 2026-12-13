@@ -18,8 +18,11 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
    frame where the slab is most centred. The slab's two joints are drawn in yellow (dashed = estimated where the
    model didn't detect it on that frame; drawn on the bottom/top row once passed / before seen).
 4. Fix the joints (right panel, all undoable with Ctrl+Alt+Z):
-   - **Add joint** (**J**): click the two ends of a missed or fake joint across the lane. It keeps its place
-     between the neighbouring joints on the other frames; drag it on any frame to adjust it there.
+   - **Add joint** (**J**): click the two ends of a missed or fake joint across the lane. On the other frames it
+     keeps its place between the neighbouring joints (dashed), so it follows their real motion. Where it is off,
+     turn on **J** and drag it there: its line moves it, an end handle tilts it. Each drag sets a keyframe on
+     that frame (solid line); between keyframes its place is blended. **Keyframes** lists them, goes to one, or
+     removes one (not the frame where it was drawn: drag it there instead).
    - **Delete joint**: a false joint, the two slabs beside it become one.
    - **Same joint**: two joints that are one joint tracked twice.
    - **Restore fragment**: a joint the AI saw too briefly to use.

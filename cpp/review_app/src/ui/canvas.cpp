@@ -230,12 +230,25 @@ void Canvas::set_joint_lines(const std::vector<JointDraw>& lines) {
     label->setTransform(QTransform::fromTranslate(2, at.y() < th ? 2 : -th - 2));
     scene()->addItem(label);
     joint_items_.push_back(label);
+    if (tool_ == Tool::Joint && j.key.startsWith(u'M')) {  // end handles: drag one to tilt the joint
+      for (const QPointF& end : {QPointF(j.line.xl, j.line.yl), QPointF(j.line.xr, j.line.yr)}) {
+        QPen hp(color, 1.5);
+        hp.setCosmetic(true);
+        auto* handle = scene()->addEllipse(-5, -5, 10, 10, hp, QBrush(QColor(0, 0, 0, 120)));
+        handle->setFlag(QGraphicsItem::ItemIgnoresTransformations);
+        handle->setAcceptedMouseButtons(Qt::NoButton);
+        handle->setPos(end);
+        handle->setZValue(7);
+        joint_items_.push_back(handle);
+      }
+    }
   }
 }
 
 void Canvas::cancel_joint() {
   joint_a_.reset();
   drag_key_.clear();
+  drag_end_ = -1;
   delete joint_preview_;
   joint_preview_ = nullptr;
 }
@@ -248,6 +261,32 @@ void Canvas::update_joint_preview(const Line& l) {
     joint_preview_->setZValue(20);
   }
   joint_preview_->setLine(QLineF(l.xl, l.yl, l.xr, l.yr));
+}
+
+std::optional<Canvas::JointHit> Canvas::hit_manual_joint(const QPointF& view_pos) const {
+  // ends first (within 12 screen px), then the line (within 8)
+  std::optional<JointHit> line_hit;
+  for (const JointDraw& j : joint_lines_) {
+    if (!j.key.startsWith(u'M')) continue;
+    const QPointF a = mapFromScene(QPointF(j.line.xl, j.line.yl)), b = mapFromScene(QPointF(j.line.xr, j.line.yr));
+    const QPointF da = view_pos - a, db = view_pos - b;
+    if (std::hypot(da.x(), da.y()) <= 12) return JointHit{&j, 0};
+    if (std::hypot(db.x(), db.y()) <= 12) return JointHit{&j, 1};
+    const QPointF ab = b - a;
+    const double len2 = QPointF::dotProduct(ab, ab);
+    const double t = len2 > 0 ? std::clamp(QPointF::dotProduct(view_pos - a, ab) / len2, 0.0, 1.0) : 0.0;
+    const QPointF d = view_pos - (a + t * ab);
+    if (!line_hit && std::hypot(d.x(), d.y()) <= 8) line_hit = JointHit{&j, -1};
+  }
+  return line_hit;
+}
+
+Line Canvas::dragged_joint_line(const QPointF& scene_pos) const {
+  const QPointF d = scene_pos - drag_start_;
+  Line l = drag_line_;
+  if (drag_end_ != 1) l.xl += d.x(), l.yl += d.y();
+  if (drag_end_ != 0) l.xr += d.x(), l.yr += d.y();
+  return l;
 }
 
 void Canvas::clear_polygon_items() {
@@ -382,7 +421,12 @@ bool Canvas::set_tool(Tool tool) {
   cancel_draft();
   cancel_sam();
   cancel_joint();
+  const bool joint_handles = (tool_ == Tool::Joint) != (tool == Tool::Joint);
   tool_ = tool;
+  if (joint_handles) {  // the manual joints' end handles show with the Joint tool only
+    const std::vector<JointDraw> lines = joint_lines_;
+    set_joint_lines(lines);
+  }
   setDragMode(is_draw_tool(tool) ? NoDrag : RubberBandDrag);
   for (PolygonItem* item : std::as_const(items_)) {
     item->setFlag(QGraphicsItem::ItemIsMovable, tool == Tool::Edit);
@@ -721,22 +765,15 @@ void Canvas::mousePressEvent(QMouseEvent* event) {
       cancel_joint();
     } else if (event->button() == Qt::LeftButton) {
       const QPointF sp = clamp_to_image(mapToScene(event->position().toPoint()));
-      if (!joint_a_) {  // on a drawn (manual) joint's line: drag it
-        for (const JointDraw& j : joint_lines_) {
-          if (!j.key.startsWith(u'M')) continue;
-          const QPointF a = mapFromScene(QPointF(j.line.xl, j.line.yl)), b = mapFromScene(QPointF(j.line.xr, j.line.yr));
-          const QPointF p = event->position(), ab = b - a;
-          const double len2 = QPointF::dotProduct(ab, ab);
-          const double t = len2 > 0 ? std::clamp(QPointF::dotProduct(p - a, ab) / len2, 0.0, 1.0) : 0.0;
-          const QPointF d = p - (a + t * ab);
-          if (std::hypot(d.x(), d.y()) <= 8) {
-            drag_key_ = j.key;
-            drag_line_ = j.line;
-            drag_start_ = sp;
-            update_joint_preview(j.line);
-            event->accept();
-            return;
-          }
+      if (!joint_a_) {  // on a drawn (manual) joint: drag its line (move it) or one end (tilt it)
+        if (const auto hit = hit_manual_joint(event->position())) {
+          drag_key_ = hit->joint->key;
+          drag_line_ = hit->joint->line;
+          drag_end_ = hit->end;
+          drag_start_ = sp;
+          update_joint_preview(drag_line_);
+          event->accept();
+          return;
         }
         joint_a_ = sp;
         update_joint_preview({sp.x(), sp.y(), sp.x(), sp.y()});
@@ -797,10 +834,12 @@ void Canvas::mouseMoveEvent(QMouseEvent* event) {
   if (tool_ == Tool::Joint) {
     const QPointF c = clamp_to_image(sp);
     if (!drag_key_.isEmpty() && (event->buttons() & Qt::LeftButton)) {
-      const QPointF d = c - drag_start_;
-      update_joint_preview({drag_line_.xl + d.x(), drag_line_.yl + d.y(), drag_line_.xr + d.x(), drag_line_.yr + d.y()});
+      update_joint_preview(dragged_joint_line(c));
     } else if (joint_a_) {
       update_joint_preview({joint_a_->x(), joint_a_->y(), c.x(), c.y()});
+    } else if (!pan_start_ && !space_down_ && event->buttons() == Qt::NoButton) {
+      const auto hit = hit_manual_joint(event->position());
+      viewport()->setCursor(!hit ? Qt::CrossCursor : hit->end < 0 ? Qt::SizeAllCursor : Qt::PointingHandCursor);
     }
   }
   QGraphicsView::mouseMoveEvent(event);
@@ -808,11 +847,18 @@ void Canvas::mouseMoveEvent(QMouseEvent* event) {
 
 void Canvas::mouseReleaseEvent(QMouseEvent* event) {
   if (tool_ == Tool::Joint && !drag_key_.isEmpty() && event->button() == Qt::LeftButton) {
-    const QPointF d = clamp_to_image(mapToScene(event->position().toPoint())) - drag_start_;
+    const QPointF c = clamp_to_image(mapToScene(event->position().toPoint())), d = c - drag_start_;
     const QString key = drag_key_;
-    const Line l{drag_line_.xl + d.x(), drag_line_.yl + d.y(), drag_line_.xr + d.x(), drag_line_.yr + d.y()};
+    Line l = dragged_joint_line(c);
     cancel_joint();
-    if (std::hypot(d.x(), d.y()) >= 1) emit joint_moved(key, l);
+    if (l.xl > l.xr) l = {l.xr, l.yr, l.xl, l.yl};
+    if (std::hypot(d.x(), d.y()) < 1) {
+      // a click, not a drag
+    } else if (l.xr - l.xl < 10) {
+      emit message(QStringLiteral("Joint: keep it across the lane (the two ends left and right)."));
+    } else {
+      emit joint_moved(key, l);
+    }
     event->accept();
     return;
   }

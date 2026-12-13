@@ -577,6 +577,8 @@ void MainWindow::connect_signals() {
   connect(panel_, &SlabPanel::delete_joint, this, &MainWindow::delete_joint);
   connect(panel_, &SlabPanel::same_joint, this, &MainWindow::same_joint);
   connect(panel_, &SlabPanel::restore_fragment, this, &MainWindow::restore_fragment);
+  connect(panel_, &SlabPanel::remove_keyframe, this, &MainWindow::remove_keyframe);
+  connect(panel_, &SlabPanel::go_to_frame, this, &MainWindow::go_to_frame);
   connect(panel_, &SlabPanel::mark_reviewed, this, &MainWindow::mark_reviewed);
   connect(panel_, &SlabPanel::flag, this, &MainWindow::flag_slab);
   connect(panel_, &SlabPanel::reset_slab, this, &MainWindow::reset_slab);
@@ -1344,6 +1346,13 @@ void MainWindow::refresh_panel() {
   }
   d.fragments = QList<int>(frags.begin(), frags.end());
   std::sort(d.fragments.begin(), d.fragments.end());
+  for (const ManualJoint& m : st->edits.manual) {
+    if ((m.key != s.near && m.key != s.far) || m.keys.empty()) continue;
+    ManualKeys mk{m.key, vid->video_frame(m.keys.front().frame), {}};
+    for (const Keyframe& k : m.keys) mk.frames << vid->video_frame(k.frame);
+    std::sort(mk.frames.begin(), mk.frames.end());
+    d.keyframes << mk;
+  }
   d.editable = !st->locked;
   panel_->set_data(d);
 }
@@ -1475,6 +1484,50 @@ void MainWindow::move_joint(const QString& key, const Line& line) {
     }
   }
   apply_edits(e, QStringLiteral("Move joint %1").arg(key));
+}
+
+void MainWindow::remove_keyframe(const QString& key, int video_frame) {
+  VideoState* st = state();
+  if (!st || !video() || !require_editable()) return;
+  JointEdits e = st->edits;
+  const int p = video()->processed(video_frame);
+  bool removed = false;
+  for (ManualJoint& m : e.manual) {
+    if (m.key != key || m.keys.size() < 2) continue;
+    const auto it = std::find_if(m.keys.begin() + 1, m.keys.end(), [p](const Keyframe& k) { return k.frame == p; });
+    if (it != m.keys.end()) m.keys.erase(it), removed = true;
+  }
+  if (!removed) {
+    statusBar()->showMessage(QStringLiteral("%1 has no keyframe to remove on frame %2.").arg(key).arg(video_frame), 4000);
+    return;
+  }
+  apply_edits(e, QStringLiteral("Remove keyframe %1 frame %2").arg(key).arg(video_frame));
+}
+
+void MainWindow::go_to_frame(int video_frame) {
+  const VideoState* st = state();
+  const Video* vid = video();
+  if (!st || !vid) return;
+  const auto& cur = scrubber_->frames();
+  if (std::find(cur.begin(), cur.end(), video_frame) == cur.end()) {
+    // another slab: one with a drawn joint, else any, whose frames have it
+    int pick = -1;
+    for (int pass = 0; pass < 2 && pick < 0; ++pass) {
+      for (int i = 0; i < static_cast<int>(st->slabs.size()) && pick < 0; ++i) {
+        const SlabDef& s = st->slabs[i];
+        if (pass == 0 && !s.near.startsWith(u'M') && !s.far.startsWith(u'M')) continue;
+        const std::vector<int> fs =
+            slab_frames(vid->frames, vid->video_frame(s.entrance_frame), vid->video_frame(s.exit_frame), nullptr);
+        if (std::find(fs.begin(), fs.end(), video_frame) != fs.end()) pick = i;
+      }
+    }
+    if (pick < 0) {
+      statusBar()->showMessage(QStringLiteral("Frame %1 is in no slab's frames.").arg(video_frame), 4000);
+      return;
+    }
+    select_slab(video_, pick);
+  }
+  scrubber_->set_current(video_frame);
 }
 
 void MainWindow::delete_joint(const QString& key) {

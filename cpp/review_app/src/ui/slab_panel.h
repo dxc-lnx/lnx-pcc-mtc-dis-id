@@ -18,6 +18,13 @@ class QToolButton;
 
 namespace dr {
 
+// A drawn (manual) joint's keyframes: the frames where the reviewer placed it, as video frames
+struct ManualKeys {
+  QString key;
+  int drawn = -1;      // where it was drawn (fixes its neighbours; not removable)
+  QList<int> frames;   // sorted, drawn included
+};
+
 struct SlabPanelData {
   int index = -1;
   SlabDef slab;
@@ -27,6 +34,7 @@ struct SlabPanelData {
   QStringList deletable;                      // the slab's joints
   QList<QPair<QString, QString>> same_options;  // (joint, neighbour) pairs that can be marked the same joint
   QList<int> fragments;                       // fragment tracks seen in the slab's frames
+  QList<ManualKeys> keyframes;                // the slab's drawn joints
   bool editable = true;
 };
 
@@ -49,6 +57,8 @@ class SlabPanel : public QWidget {
   void delete_joint(const QString& key);
   void same_joint(const QString& a, const QString& b);
   void restore_fragment(int track);
+  void go_to_frame(int video_frame);
+  void remove_keyframe(const QString& key, int video_frame);
   void mark_reviewed();
   void flag();
   void reset_slab();
@@ -60,7 +70,7 @@ class SlabPanel : public QWidget {
   QHash<QString, QLabel*> value_, auto_;
   QList<QToolButton*> count_buttons_;
   QPushButton *add_joint_, *reviewed_, *flag_, *reset_;
-  QToolButton *delete_, *same_, *fragment_;
+  QToolButton *delete_, *same_, *fragment_, *keyframes_;
   QWidget* prompt_;
   QLabel* prompt_text_;
   QPushButton* prompt_button_;

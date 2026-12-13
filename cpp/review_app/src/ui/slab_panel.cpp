@@ -37,11 +37,18 @@ SlabPanel::SlabPanel(QWidget* parent) : QWidget(parent) {
   fragment_->setText(QStringLiteral("Restore fragment"));
   fragment_->setPopupMode(QToolButton::InstantPopup);
   fragment_->setToolTip(QStringLiteral("A joint the AI saw too briefly to use: make it a joint"));
+  keyframes_ = new QToolButton;
+  keyframes_->setText(QStringLiteral("Keyframes"));
+  keyframes_->setPopupMode(QToolButton::InstantPopup);
+  keyframes_->setToolTip(QStringLiteral(
+      "Frames where you placed a drawn joint (solid line). Elsewhere it keeps its place between the neighbouring "
+      "joints (dashed). With Add joint (J) on, drag its line to move it or an end to tilt it: that adds a keyframe."));
   auto* jl = new QGridLayout(joints);
   jl->addWidget(add_joint_, 0, 0);
   jl->addWidget(delete_, 0, 1);
   jl->addWidget(same_, 1, 0);
   jl->addWidget(fragment_, 1, 1);
+  jl->addWidget(keyframes_, 2, 0);
   connect(add_joint_, &QPushButton::clicked, this, &SlabPanel::add_joint);
 
   auto* counts = new QGroupBox(QStringLiteral("Distress counts (auto from the joints, then your −/+)"));
@@ -156,6 +163,22 @@ void SlabPanel::set_data(const SlabPanelData& d) {
   for (int t : d.fragments) frag->addAction(QStringLiteral("Track %1").arg(t), this, [this, t] { emit restore_fragment(t); });
   fragment_->setMenu(frag);
   fragment_->setEnabled(d.editable && !d.fragments.isEmpty());
+  auto* keys = new QMenu(this);
+  keys->setToolTipsVisible(true);
+  for (const ManualKeys& mk : d.keyframes) {
+    keys->addSection(mk.key);
+    for (int f : mk.frames) {
+      QMenu* sub = keys->addMenu(f == mk.drawn ? QStringLiteral("Frame %1 (drawn)").arg(f) : QStringLiteral("Frame %1").arg(f));
+      const QString k = mk.key;
+      sub->addAction(QStringLiteral("Go to frame"), this, [this, f] { emit go_to_frame(f); });
+      QAction* rm = sub->addAction(QStringLiteral("Remove keyframe"), this, [this, k, f] { emit remove_keyframe(k, f); });
+      rm->setEnabled(d.editable && f != mk.drawn);
+      if (f == mk.drawn) rm->setToolTip(QStringLiteral("Where the joint was drawn: drag it on this frame to adjust it"));
+      sub->setToolTipsVisible(true);
+    }
+  }
+  keyframes_->setMenu(keys);
+  keyframes_->setEnabled(!d.keyframes.isEmpty());
 }
 
 bool SlabPanel::prompt_visible() const { return !prompt_->isHidden(); }

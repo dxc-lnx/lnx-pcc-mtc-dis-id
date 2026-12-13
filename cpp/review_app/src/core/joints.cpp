@@ -283,10 +283,11 @@ JointSet::JointSet(const Video& v, const JointEdits& e) : cx_(v.run.imgsz / 2.0)
 double JointSet::manual_y(const Manual& m, int frame, double x) const {
   const auto& keys = m.def.keys;
   const double xl0 = keys.front().line.xl, xr0 = keys.front().line.xr;
-  // per keyframe, the parameter at the line's two ends: fraction of the gap between the neighbours, or the
+  // per keyframe, the parameter at the drawn line's two ends (the same x for every keyframe, so a keyframe with
+  // other ends or tilt is reproduced exactly on its frame): fraction of the gap between the neighbours, or the
   // offset from the only neighbour, or the y itself
   const auto param = [&](const Keyframe& k, bool right) {
-    const double xe = right ? k.line.xr : k.line.xl, ye = right ? k.line.yr : k.line.yl;
+    const double xe = right ? xr0 : xl0, ye = line_y(k.line, xe);
     if (m.near >= 0 && m.far >= 0) {
       const double yn = track_[m.near].y_at(k.frame, xe), yf = track_[m.far].y_at(k.frame, xe);
       return yn != yf ? (yn - ye) / (yn - yf) : 0.5;
