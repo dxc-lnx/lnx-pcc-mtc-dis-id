@@ -1,14 +1,17 @@
 #include "ui/dialogs.h"
 
 #include "core/classes.h"
+#include "core/training_export.h"
 #include "sam/sam_engine.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -237,6 +240,75 @@ bool FlagDialog::flagged() const { return flagged_->isChecked(); }
 QString FlagDialog::comment() const { return comment_->text().trimmed(); }
 
 // ---- shortcuts ----------------------------------------------------------------------------------------
+
+ExportTrainingDialog::ExportTrainingDialog(const QString& from, const QString& to, QWidget* parent) : QDialog(parent) {
+  setWindowTitle(QStringLiteral("Export Training Labels"));
+  setMinimumWidth(560);
+  auto folder_row = [this](QLineEdit* edit, const QString& title) {
+    auto* browse = new QPushButton(QStringLiteral("Browse…"));
+    connect(browse, &QPushButton::clicked, this, [this, edit, title] {
+      const QString d = QFileDialog::getExistingDirectory(this, title, edit->text());
+      if (d.isEmpty()) return;
+      edit->setText(QDir::toNativeSeparators(d));
+      if (edit == from_) rescan();
+    });
+    auto* row = new QHBoxLayout;
+    row->addWidget(edit, 1);
+    row->addWidget(browse);
+    return row;
+  };
+  from_ = new QLineEdit(QDir::toNativeSeparators(from));
+  from_->setPlaceholderText(QStringLiteral("a video folder, a project (output/<project>) or a folder of projects"));
+  to_ = new QLineEdit(QDir::toNativeSeparators(to));
+  to_->setPlaceholderText(QStringLiteral("gets images/, labels/ and data.yaml"));
+  summary_ = new QLabel;
+  summary_->setObjectName(QStringLiteral("export_summary"));
+  auto* form = new QFormLayout;
+  form->addRow(QStringLiteral("Export from:"), folder_row(from_, QStringLiteral("Export training labels from")));
+  form->addRow(QString(), summary_);
+  form->addRow(QStringLiteral("Export to:"), folder_row(to_, QStringLiteral("Export training labels to")));
+  auto* note = new QLabel(QStringLiteral("Frames with corrected polygons (review/labels_reviewed) in the folder and "
+                                         "its subfolders, up to 3 levels down, with their images."));
+  note->setWordWrap(true);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  ok_ = buttons->button(QDialogButtonBox::Ok);
+  ok_->setText(QStringLiteral("Export"));
+  connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  connect(from_, &QLineEdit::editingFinished, this, [this] { rescan(); });
+  connect(to_, &QLineEdit::textChanged, this, [this] { update_ok(); });
+  auto* lay = new QVBoxLayout(this);
+  lay->addLayout(form);
+  lay->addWidget(note);
+  lay->addWidget(buttons);
+  rescan();
+}
+
+QString ExportTrainingDialog::from() const { return QDir::fromNativeSeparators(from_->text().trimmed()); }
+QString ExportTrainingDialog::to() const { return QDir::fromNativeSeparators(to_->text().trimmed()); }
+QString ExportTrainingDialog::summary() const { return summary_->text(); }
+bool ExportTrainingDialog::can_export() const { return ok_->isEnabled(); }
+
+void ExportTrainingDialog::rescan() {
+  frames_ = 0;
+  if (from().isEmpty()) {
+    summary_->setText(QStringLiteral("Choose the folder to export from."));
+  } else if (!QFileInfo(from()).isDir()) {
+    summary_->setText(QStringLiteral("Folder not found."));
+  } else {
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const TrainingSource s = scan_training_source(from());
+    QApplication::restoreOverrideCursor();
+    frames_ = s.frames;
+    QString text = s.frames ? QStringLiteral("%1 corrected frame(s) in %2 video(s)").arg(s.frames).arg(s.videos)
+                            : QStringLiteral("No corrected frames found here.");
+    if (!s.missing_images.isEmpty()) text += QStringLiteral(" (%1 without an image, skipped)").arg(s.missing_images.size());
+    summary_->setText(text);
+  }
+  update_ok();
+}
+
+void ExportTrainingDialog::update_ok() { ok_->setEnabled(frames_ > 0 && !to().isEmpty()); }
 
 ShortcutsDialog::ShortcutsDialog(QWidget* parent) : QDialog(parent) {
   setWindowTitle(QStringLiteral("Keyboard shortcuts"));

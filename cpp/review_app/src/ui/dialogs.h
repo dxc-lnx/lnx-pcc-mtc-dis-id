@@ -12,6 +12,7 @@ class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QTableWidget;
 class QSettings;
 
@@ -70,6 +71,27 @@ class FlagDialog : public QDialog {
  private:
   QCheckBox* flagged_;
   QLineEdit* comment_;
+};
+
+// File › Export Training Labels…: the folder to export from (a video, a project, or a folder of projects) and the
+// folder to export to. Shows how many corrected frames the source has (scanned when it changes).
+class ExportTrainingDialog : public QDialog {
+  Q_OBJECT
+
+ public:
+  ExportTrainingDialog(const QString& from, const QString& to, QWidget* parent = nullptr);
+  QString from() const;
+  QString to() const;
+  QString summary() const;  // the count line under "Export from"
+  bool can_export() const;  // the Export button is enabled
+
+ private:
+  void rescan();
+  void update_ok();
+  QLineEdit *from_, *to_;
+  QLabel* summary_;
+  QPushButton* ok_;
+  int frames_ = 0;
 };
 
 class ShortcutsDialog : public QDialog {

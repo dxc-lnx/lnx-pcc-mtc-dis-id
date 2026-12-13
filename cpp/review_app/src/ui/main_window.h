@@ -74,9 +74,11 @@ class MainWindow : public QMainWindow {
   void mark_reviewed();
   void flag_slab();
   void reset_slab();
-  // Saves the current frame, then copies every video's reviewed label files and their images to out_dir
-  // (File › Export Training Labels…). Throws std::runtime_error when the frame can't be saved or a file copied.
-  TrainingExport export_training(const QString& out_dir, const std::function<bool(int, int)>& progress = {});
+  // Saves the current frame, then copies the reviewed label files and their images of the video folders under
+  // `from` (a video, a project or a folder of projects) to out_dir (File › Export Training Labels…).
+  // Throws std::runtime_error when the frame can't be saved or a file copied.
+  TrainingExport export_training(const QString& from, const QString& out_dir,
+                                 const std::function<bool(int, int)>& progress = {});
 
  protected:
   void closeEvent(QCloseEvent* event) override;

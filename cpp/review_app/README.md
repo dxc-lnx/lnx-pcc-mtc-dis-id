@@ -61,9 +61,17 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
 ## Training labels
 
 *File › Export Training Labels…* copies the frames whose polygons a reviewer corrected into one folder for
-retraining: every video of the open project, every frame with a `review/labels_reviewed/` file (anyone's, as
-synced), whether or not its slab is marked reviewed. Frames nobody edited are left out. Videos another reviewer
-has open are included (the export only reads them). Your current frame is saved first.
+retraining. The dialog asks for two folders:
+
+- **Export from**: a video folder, a project (`output/<project>`, the open project by default), or a folder of
+  projects such as `output/`. No project needs to be open. The folder and its subfolders, up to 3 levels
+  down, are searched for video folders with `review/labels_reviewed/`; those need no `slabs.csv`. Under the
+  folder the dialog shows how many corrected frames it found, and Export stays off when there are none.
+- **Export to**: the dataset folder.
+
+Every frame with a `review/labels_reviewed/` file is exported (anyone's, as synced), whether or not its slab
+is marked reviewed. Frames nobody edited are left out. Videos another reviewer has open are included (the
+export only reads them). Your current frame is saved first.
 
 ```
 <folder>/images/<video>_f<frame>.jpg   the 640×640 frame (labels/images/)
@@ -72,7 +80,8 @@ has open are included (the export only reads them). Your current frame is saved 
 ```
 
 Files of the same name in the folder are replaced and other files kept, so exporting again to the same
-folder updates it. A label file whose image is missing is skipped and listed. Split it into train/valid, or
+folder updates it. A label file whose image is missing is skipped and listed. When two projects have the
+same video, the second one's frames get `__<project folder>` added to the name. Split it into train/valid, or
 merge it into a `data/segment_vNN` set, before training.
 
 A video one reviewer has open is read-only for everyone else (their name is shown); different videos can be

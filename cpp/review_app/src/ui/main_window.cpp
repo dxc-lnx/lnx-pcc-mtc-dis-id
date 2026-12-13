@@ -302,8 +302,8 @@ void MainWindow::build_actions() {
   a_save_ = act(QStringLiteral("&Save"), [this] { save_current(); }, {KS::Save},
                 QStringLiteral("Save this frame's polygons and the review"));
   a_export_training_ = act(QStringLiteral("&Export Training Labels…"), [this] { export_training_dialog(); }, {},
-                           QStringLiteral("Copy the frames with corrected polygons (every video) and their images "
-                                          "into a YOLO-seg folder for retraining"));
+                           QStringLiteral("Copy the frames with corrected polygons in a folder you choose, with their "
+                                          "images, into a YOLO-seg folder for retraining"));
   a_settings_ = act(QStringLiteral("Se&ttings…"), [this] { open_settings(); }, {KS("Ctrl+,")});
   a_switch_user_ = act(QStringLiteral("S&witch User…"), [this] { sign_in(false); }, {KS("Ctrl+Shift+U")},
                        QStringLiteral("Change the name saved with new edits and reviews"));
@@ -875,20 +875,19 @@ bool MainWindow::save_review() {
   return true;
 }
 
-TrainingExport MainWindow::export_training(const QString& out_dir, const std::function<bool(int, int)>& progress) {
+TrainingExport MainWindow::export_training(const QString& from, const QString& out_dir,
+                                           const std::function<bool(int, int)>& progress) {
   if (!save_current()) throw std::runtime_error("The current frame could not be saved.");
-  std::vector<const Video*> videos;
-  for (const auto& e : entries_) {
-    if (e.video) videos.push_back(e.video.get());
-  }
-  return export_training_labels(videos, out_dir, progress);
+  return export_training_labels(from, out_dir, progress);
 }
 
 void MainWindow::export_training_dialog() {
-  QString start = settings_.value("export_dir").toString();
-  if (start.isEmpty()) start = root_;
-  const QString out = QFileDialog::getExistingDirectory(this, QStringLiteral("Export training labels to"), start);
-  if (out.isEmpty()) return;
+  if (!save_current()) return;  // so the open frame's edits are counted
+  const QString start_from = !root_.isEmpty() ? root_ : settings_.value("export_from").toString();
+  ExportTrainingDialog pick(start_from, settings_.value("export_dir").toString(), this);
+  if (pick.exec() != QDialog::Accepted) return;
+  const QString from = pick.from(), out = pick.to();
+  settings_.setValue("export_from", from);
   settings_.setValue("export_dir", out);
   const qsizetype existing = QDir(QDir(out).filePath("images")).entryList(QDir::Files).size() +
                              QDir(QDir(out).filePath("labels")).entryList(QDir::Files).size();
@@ -905,7 +904,7 @@ void MainWindow::export_training_dialog() {
   dlg.setMinimumDuration(500);
   TrainingExport r;
   try {
-    r = export_training(out, [&dlg](int i, int n) {
+    r = export_training(from, out, [&dlg](int i, int n) {
       dlg.setMaximum(n);
       dlg.setValue(i);
       return dlg.wasCanceled();
@@ -916,12 +915,11 @@ void MainWindow::export_training_dialog() {
     return;
   }
   dlg.reset();
-  QString msg = QStringLiteral("Exported %1 frame(s) from %2 video(s) to\n%3")
+  QString msg = QStringLiteral("Exported %1 frame(s) from %2 video(s) in\n%3\nto\n%4")
                     .arg(r.frames)
                     .arg(r.videos)
-                    .arg(QDir::toNativeSeparators(out));
+                    .arg(QDir::toNativeSeparators(from), QDir::toNativeSeparators(out));
   if (r.canceled) msg = QStringLiteral("Canceled. ") + msg;
-  if (r.frames == 0 && !r.canceled) msg += QStringLiteral("\n\nNo frame has corrected polygons yet (review/labels_reviewed is empty).");
   if (!r.missing_images.isEmpty()) {
     msg += QStringLiteral("\n\n%1 label file(s) skipped (image missing):\n%2")
                .arg(r.missing_images.size())
@@ -1170,7 +1168,6 @@ void MainWindow::update_enabled() {
   const bool joint_edit = has_frame && st && !st->locked;
   a_undo_joint_->setEnabled(joint_edit && st->joint_undo->canUndo());
   a_redo_joint_->setEnabled(joint_edit && st->joint_undo->canRedo());
-  a_export_training_->setEnabled(std::any_of(entries_.begin(), entries_.end(), [](const auto& e) { return e.video != nullptr; }));
   update_undo_actions();
 }
 
