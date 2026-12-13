@@ -1,4 +1,7 @@
-"""Generate the Distress Review app icon: a perspective road with a few cracks.
+"""Generate the PCC Review app icon: a perspective concrete road with joints and a few cracks.
+
+Same layout as the AC Distress Review icon (sky, grass, crack face) so the two read as a family, but the
+pavement is light concrete cut into slabs by a longitudinal joint and perspective-spaced transverse joints.
 
 Writes into cpp/review_app/resources/:
   app_icon.png      1024 px master
@@ -68,45 +71,45 @@ def render(size, simple):
     vp_half = tw * 0.02
     bot_half = tw * (0.80 if simple else 0.66)
     road = [(cx - vp_half, hy), (cx + vp_half, hy), (cx + bot_half, y1), (cx - bot_half, y1)]
-    asphalt = (104, 106, 112) if simple else (84, 86, 92)
-    d.polygon(road, fill=asphalt)
+    concrete = (206, 204, 196) if simple else (214, 211, 202)
+    d.polygon(road, fill=concrete)
 
     def road_x(t, u):
         """Point on road: t in [0,1] from horizon (0) to bottom (1); u in [-1,1] across."""
         half = lerp(vp_half, bot_half, t)
         return cx + u * half, lerp(hy, y1, t)
 
-    # Asphalt shading: darker toward the viewer
+    # Concrete shading: slightly darker toward the viewer
     if not simple:
         shade = Image.new("L", (s, s), 0)
         sd = ImageDraw.Draw(shade)
         steps = 64
         for i in range(steps):
             t0, t1 = i / steps, (i + 1) / steps
-            a = int(lerp(0, 45, t1 ** 1.5))
+            a = int(lerp(0, 70, t1 ** 1.5))
             sd.polygon([road_x(t0, -1), road_x(t0, 1), road_x(t1, 1), road_x(t1, -1)], fill=a)
-        art = Image.composite(Image.new("RGB", (s, s), (48, 49, 53)), art, shade)
+        art = Image.composite(Image.new("RGB", (s, s), (150, 148, 140)), art, shade)
         # Fine grain
         rng = random.Random(7)
         noise = Image.effect_noise((s // 2, s // 2), 40).resize((s, s))
         grain = Image.new("L", (s, s), 0)
-        ImageDraw.Draw(grain).polygon(road, fill=40)
+        ImageDraw.Draw(grain).polygon(road, fill=28)
         art = Image.composite(Image.merge("RGB", (noise, noise, noise)), art, grain)
         d = ImageDraw.Draw(art)
 
-    # Edge lines (white): thin strips just inside the road edges
-    edge_w = 0.035 if not simple else 0.06
-    for side in (-1, 1):
-        u_out, u_in = side * 0.93, side * (0.93 - edge_w)
-        d.polygon([road_x(0, u_out), road_x(0, u_in), road_x(1, u_in), road_x(1, u_out)], fill=(235, 235, 230))
-
-    # Center dashes (yellow), spaced so they shrink with perspective
-    dash_half = 0.03 if not simple else 0.055
-    # Center dashes stop short of the face in the foreground
-    dashes = [(0.04, 0.09), (0.15, 0.23), (0.31, 0.43)] if not simple else [(0.08, 0.30)]
-    for ta, tb in dashes:
-        d.polygon([road_x(ta, -dash_half), road_x(ta, dash_half), road_x(tb, dash_half), road_x(tb, -dash_half)],
-                  fill=(245, 196, 40))
+    # Joints: equally spaced on the ground, so in screen space t = 1 / (1 + n * spacing).
+    # The nearest slab is deep enough to hold the face; joints get thinner toward the horizon.
+    joint_col = (128, 128, 128) if simple else (88, 88, 90)  # lighter when small so the cracks dominate
+    spacing = 1.8 if simple else 1.45
+    n_joints = 2 if simple else 7
+    joint_w = (34 if simple else 9) * k
+    for n in range(1, n_joints + 1):
+        t = 1 / (1 + n * spacing)
+        w = max(1.0, joint_w * lerp(0.35, 1.0, t))
+        d.line([road_x(t, -1), road_x(t, 1)], fill=joint_col, width=int(round(w)))
+    # Longitudinal joint down the middle: a thin wedge so it narrows toward the horizon
+    lw = joint_w / 2 / bot_half  # half-width at the bottom, in u units
+    d.polygon([road_x(0, -lw * 0.35), road_x(0, lw * 0.35), road_x(1, lw), road_x(1, -lw)], fill=joint_col)
 
     # Cracks shaped into a happy face (^ ^ eyes, wide grin), jagged so they still read as cracks
     rng = random.Random(42)
@@ -154,8 +157,6 @@ def render(size, simple):
         widths = [max(1.0, w * k * lerp(0.35, 1.0, min(max(t, 0), 1))) for t, _ in path]
         for (p, q), wa, wb in zip(zip(pix, pix[1:]), widths, widths[1:]):
             ww = (wa + wb) / 2
-            if not simple:  # light rim so cracks read against dark asphalt
-                d.line([p, q], fill=(150, 150, 146), width=int(ww + 10 * k))
             d.line([p, q], fill=(12, 12, 14), width=int(ww))
             d.ellipse([p[0] - ww / 2, p[1] - ww / 2, p[0] + ww / 2, p[1] + ww / 2], fill=(12, 12, 14))
 

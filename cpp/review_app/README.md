@@ -169,7 +169,8 @@ RPATH points at the cuDNN/cuBLAS libraries in the repo venvs' `nvidia-*` pip pac
 ## App icon
 
 `resources/` holds the generated icon (`app.ico` for Windows, `app.icns` for macOS, PNGs for the
-window icon). They are committed, so builds don't need Python. To change the design, edit
+window icon). It is a light concrete road cut into slabs by joints, so it can't be confused with the
+AC Distress Review icon (dark asphalt with lane paint). The files are committed, so builds don't need Python. To change the design, edit
 `tools/make_icon.py` and run `venv/bin/python cpp/review_app/tools/make_icon.py` from the repo root.
 
 ## Tests and tools
