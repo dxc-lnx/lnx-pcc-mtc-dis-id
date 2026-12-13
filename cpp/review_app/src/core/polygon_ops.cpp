@@ -234,4 +234,23 @@ PieceCleanResult clean_pieces(Polygons& polys, double sx, double sy, const QStri
   return res;
 }
 
+TrimResult cut_longitudinal_joints(Polygons& polys, const QSet<qint64>& cutter_uids, double sx, double sy,
+                                   const QString& user, const QSet<int>& skip, const QSet<qint64>& skip_uids) {
+  const int tj = class_id_by_name(QStringLiteral("Transverse_joint"));
+  const QSet<int> targets{class_id_by_name(QStringLiteral("Longitudinal_joint-Left")),
+                          class_id_by_name(QStringLiteral("Longitudinal_joint-Right"))};
+  const auto visible = [&](const Polygon& p) { return !skip.contains(p.cls) && !skip_uids.contains(p.uid); };
+  std::vector<const Points*> cutters;
+  for (const auto& p : polys) {
+    if (p.cls == tj && cutter_uids.contains(p.uid) && visible(p) && p.pts.size() >= 3) cutters.push_back(&p.pts);
+  }
+  std::vector<std::optional<std::vector<Points>>> pieces(polys.size());
+  if (tj >= 0 && !cutters.empty()) {
+    for (size_t i = 0; i < polys.size(); ++i) {
+      if (targets.contains(polys[i].cls) && visible(polys[i])) pieces[i] = cut(polys[i], cutters, sx, sy);
+    }
+  }
+  return apply_pieces(polys, pieces, user);
+}
+
 }  // namespace dr

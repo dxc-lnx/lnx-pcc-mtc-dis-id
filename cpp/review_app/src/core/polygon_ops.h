@@ -49,4 +49,12 @@ struct PieceCleanResult {
 PieceCleanResult clean_pieces(Polygons& polys, double sx, double sy, const QString& user, const QSet<int>& skip = {},
                               const QSet<qint64>& skip_uids = {});
 
+// Transverse_joint polygons whose uid is in `cutter_uids` remove their area from every Longitudinal_joint-Left /
+// -Right polygon they overlap (beyond the 1 px edge band); a longitudinal joint they cross splits into its parts
+// (each a copy with a new uid, user = `user`, in its place). Classes in `skip` and uids in `skip_uids` (hidden on
+// the canvas) neither cut nor get cut. Every other polygon is kept exactly (same points and uid).
+TrimResult cut_longitudinal_joints(Polygons& polys, const QSet<qint64>& cutter_uids, double sx, double sy,
+                                   const QString& user, const QSet<int>& skip = {},
+                                   const QSet<qint64>& skip_uids = {});
+
 }  // namespace dr

@@ -1409,11 +1409,17 @@ void MainWindow::paste_to_next_frames() {
   if (!ok) return;
   save_current();
   const Video& vid = *video();
+  const auto [sx, sy] = canvas_->scale_xy();  // the video's frames share one image size
   try {
     for (auto f = it + 1; f != it + 1 + n; ++f) {
       const Polygons ai = read_labels(vid.ai_label_path(*f));
       Polygons human = human_polygons(vid, *f, ai);
-      for (auto& p : make_pasted(clip)) human.push_back(std::move(p));
+      QSet<qint64> pasted;
+      for (auto& p : make_pasted(clip)) {
+        pasted.insert(p.uid);
+        human.push_back(std::move(p));
+      }
+      cut_longitudinal_joints(human, pasted, sx, sy, reviewer_);  // as on the canvas: Transverse_joint cuts them
       write_labels(vid.reviewed_label_path(*f), human);
       state()->review->note_frame_edited(*f);
     }

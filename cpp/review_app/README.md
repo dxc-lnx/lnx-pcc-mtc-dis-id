@@ -54,7 +54,9 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
    `slabs_reviewed.csv` has 0 for every other count except Piece. The panel still shows the real counts.
 6. Fix polygons as in DistressReview (SAM, Polygon Delete, Add, Edit, Paste to Next Frames…); they are saved
    per frame for retraining (*File › Export Training Labels…*, below) and never change the counts directly (a
-   Transverse_joint polygon moves its joint, step 4).
+   Transverse_joint polygon moves its joint, step 4). A Transverse_joint polygon added, pasted or changed also
+   removes its area from the Longitudinal_joint-Left/Right polygons it overlaps, splitting one it crosses (hidden
+   polygons are left alone); one Ctrl+Z undoes both.
    Where polygons overlap, click the same spot again to select the next one underneath (then back to the top
    one); **Shift+H** hides the selected polygon, **Ctrl+Shift+H** shows it again. **H** hides all polygons and
    joint lines to see the bare pavement (an edit or a click with the Joint tool shows them again). **Merge** joins selected

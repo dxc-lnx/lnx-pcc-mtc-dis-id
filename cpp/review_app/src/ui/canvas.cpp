@@ -547,13 +547,37 @@ void Canvas::commit(const QString& text, std::optional<QSet<qint64>> select, boo
   // Whoever adds a polygon or changes its class/shape becomes its user
   QHash<qint64, const Polygon*> before;
   for (const auto& p : snapshot_) before.insert(p.uid, &p);
+  const auto touched = [&](const Polygon& p) {
+    const Polygon* b = before.value(p.uid);
+    return !b || b->cls != p.cls || b->pts != p.pts;
+  };
+  QString undo_text = text;
+  if (stamp_user) {
+    // A Transverse_joint polygon added or changed removes its area from the Longitudinal joints it overlaps
+    // (splitting one it crosses), in this same undo step
+    const int tj = class_id_by_name(QStringLiteral("Transverse_joint"));
+    QSet<qint64> cutters;
+    for (const auto& p : human_) {
+      if (p.cls == tj && touched(p)) cutters.insert(p.uid);
+    }
+    if (!cutters.isEmpty()) {
+      const auto [sx, sy] = scale_xy_;
+      const TrimResult cut = cut_longitudinal_joints(human_, cutters, sx, sy, user_, hidden_classes_, hidden_uids_);
+      if (cut.changed()) {
+        const int n = cut.trimmed + cut.removed;
+        undo_text += QStringLiteral("; cut %1 Longitudinal_joint").arg(n);
+        emit message(QStringLiteral("Transverse_joint cut %1 Longitudinal_joint polygon(s) where they overlap. Ctrl+Z "
+                                    "undoes it.")
+                         .arg(n));
+      }
+    }
+  }
   for (auto& p : human_) {
     if (!stamp_user) break;  // Restore AI: the polygons are untouched AI again
-    const Polygon* b = before.value(p.uid);
-    if (!b || b->cls != p.cls || b->pts != p.pts) p.user = user_;
+    if (touched(p)) p.user = user_;
   }
   Polygons after = copy_polys(human_);
-  undo_stack_->push(new SnapshotCommand(this, snapshot_, std::move(after), text));
+  undo_stack_->push(new SnapshotCommand(this, snapshot_, std::move(after), undo_text));
   snapshot_ = copy_polys(human_);
   schedule_rebuild(std::move(select));
   changed_timer_->start();
