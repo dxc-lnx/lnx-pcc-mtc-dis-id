@@ -68,6 +68,26 @@ Items collect(const QString& root) {
   return r;
 }
 
+// The name each item gets in the export (without extension): its stem; a stem seen twice gets "__<project folder>",
+// then "__2", "__3", ...
+QStringList out_names(const std::vector<Item>& items) {
+  QStringList names;
+  QSet<QString> used;
+  for (const Item& it : items) {
+    QString name = it.stem;
+    if (used.contains(name)) name += QStringLiteral("__") + QFileInfo(it.video_dir).dir().dirName();  // its project
+    for (int n = 2; used.contains(name); ++n) name = it.stem + QStringLiteral("__%1").arg(n);
+    used.insert(name);
+    names << name;
+  }
+  return names;
+}
+
+QByteArray read_bytes(const QString& path) {
+  QFile f(path);
+  return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
 }  // namespace
 
 QStringList find_reviewed_video_dirs(const QString& root) {
@@ -101,16 +121,15 @@ TrainingExport export_training_labels(const QString& root, const QString& out_di
     throw std::runtime_error(QStringLiteral("Could not create %1").arg(out_dir).toStdString());
   }
   const int total = static_cast<int>(src.items.size());
-  QSet<QString> used, with_frames;
-  for (const Item& it : src.items) {
+  const QStringList names = out_names(src.items);
+  QSet<QString> with_frames;
+  for (int i = 0; i < total; ++i) {
+    const Item& it = src.items[i];
+    const QString& name = names[i];
     if (progress && progress(r.frames, total)) {
       r.canceled = true;
       break;
     }
-    QString name = it.stem;
-    if (used.contains(name)) name += QStringLiteral("__") + QFileInfo(it.video_dir).dir().dirName();  // its project
-    for (int n = 2; used.contains(name); ++n) name = it.stem + QStringLiteral("__%1").arg(n);
-    used.insert(name);
     copy_file(it.image, QDir(img_out).filePath(name + QStringLiteral(".jpg")));
     copy_file(it.label, QDir(lbl_out).filePath(name + QStringLiteral(".txt")));
     with_frames.insert(it.video_dir);
@@ -120,6 +139,54 @@ TrainingExport export_training_labels(const QString& root, const QString& out_di
   atomic_write_text(QDir(out_dir).filePath(QStringLiteral("data.yaml")), training_data_yaml());
   if (progress && !r.canceled) progress(total, total);
   return r;
+}
+
+QStringList changed_export_targets(const QString& root, const QString& out_dir) {
+  const Items src = collect(root);
+  const QStringList names = out_names(src.items);
+  const QDir lbl_out(QDir(out_dir).filePath(QStringLiteral("labels")));
+  QStringList out;
+  for (size_t i = 0; i < src.items.size(); ++i) {
+    const QString target = lbl_out.filePath(names[static_cast<qsizetype>(i)] + QStringLiteral(".txt"));
+    if (QFileInfo::exists(target) && read_bytes(target) != read_bytes(src.items[i].label)) out << target;
+  }
+  return out;
+}
+
+QString TrainingSet::image_path(const QString& stem) const {
+  return QDir(dir).filePath(QStringLiteral("images/%1.jpg").arg(stem));
+}
+
+QString TrainingSet::label_path(const QString& stem) const {
+  return QDir(dir).filePath(QStringLiteral("labels/%1.txt").arg(stem));
+}
+
+TrainingSet load_training_set(const QString& dir) {
+  QString base = QDir(dir).absolutePath();
+  const QString leaf = QFileInfo(base).fileName();
+  if ((leaf == QStringLiteral("images") || leaf == QStringLiteral("labels")) &&
+      QFileInfo(QDir(base).filePath(QStringLiteral("../images"))).isDir()) {
+    base = QFileInfo(base).dir().absolutePath();
+  }
+  const QDir images(QDir(base).filePath(QStringLiteral("images")));
+  if (!images.exists()) {
+    throw std::runtime_error(
+        QStringLiteral("No images/ folder in %1.\nChoose a folder made by File › Export Training Labels… "
+                       "(images/, labels/, data.yaml).")
+            .arg(QDir::toNativeSeparators(base))
+            .toStdString());
+  }
+  TrainingSet s;
+  s.dir = base;
+  for (const QString& name : images.entryList({QStringLiteral("*.jpg")}, QDir::Files, QDir::Name)) {
+    s.stems << QFileInfo(name).completeBaseName();
+  }
+  const QDir labels(QDir(base).filePath(QStringLiteral("labels")));
+  const QSet<QString> have(s.stems.begin(), s.stems.end());
+  for (const QString& name : labels.entryList({QStringLiteral("*.txt")}, QDir::Files, QDir::Name)) {
+    if (!have.contains(QFileInfo(name).completeBaseName())) s.missing_images << labels.filePath(name);
+  }
+  return s;
 }
 
 }  // namespace dr

@@ -28,6 +28,7 @@ class QComboBox;
 class QDoubleSpinBox;
 class QDockWidget;
 class QLabel;
+class QMenu;
 class QSlider;
 class QSplitter;
 class QUndoStack;
@@ -38,6 +39,7 @@ class FrameScrubber;
 class SamService;
 class SlabPanel;
 class SlabTree;
+class TrainingList;
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -79,6 +81,14 @@ class MainWindow : public QMainWindow {
   // Throws std::runtime_error when the frame can't be saved or a file copied.
   TrainingExport export_training(const QString& from, const QString& out_dir,
                                  const std::function<bool(int, int)>& progress = {});
+  // File › Open Training Labels Folder…: shows an exported folder's frames (images/, labels/) for correcting; edits
+  // are saved to its labels/<stem>.txt. Opening a project returns to the slab view. False (with a message) when
+  // the folder has no images/.
+  bool open_training(const QString& dir);
+  void open_path(const QString& path);  // a project (File › Open Project Folder…)
+  bool training_mode() const { return training_.has_value(); }
+  TrainingList* training_list() const { return training_list_; }
+  QString current_image_path() const;  // the frame on the canvas ('' = none)
 
  protected:
   void closeEvent(QCloseEvent* event) override;
@@ -115,7 +125,6 @@ class MainWindow : public QMainWindow {
   bool sign_in(bool startup);
   void set_reviewer(const QString& name);
   void open_dialog();
-  void open_path(const QString& path);
   VideoState* state() const;
   VideoState& ensure_state(int video);
   void recompute(int video);           // joints, slabs and auto counts from the edits
@@ -125,6 +134,10 @@ class MainWindow : public QMainWindow {
   bool save_current();                 // the frame's polygons
   bool save_review();                  // review state, new slab images, slabs_reviewed.csv
   void export_training_dialog();
+  void open_training_dialog();
+  void leave_training();              // back to the slab view (opening a project)
+  void refresh_training_row(int i);   // its count, classes and ✎ from the canvas (current frame) or the file
+  void reset_training_frames();       // the scrubber steps through the frames the list's filter shows
   void step_slab(int direction);
   void update_presence(bool heartbeat);
   void leave_presence();
@@ -193,6 +206,10 @@ class MainWindow : public QMainWindow {
   bool syncing_ = false;
   expiry::Config expiry_cfg_ = expiry::build_config();
   QString presence_dir_, presence_reviewer_;
+  std::optional<TrainingSet> training_;   // the training labels view; frame_ is then an index into its stems
+  QSet<QString> training_edited_;         // stems saved in this session
+  DisplayMode mode_before_training_ = DisplayMode::Human;
+  bool panel_was_visible_ = true;
 
   Canvas* canvas_;
   Canvas* ai_canvas_;
@@ -201,6 +218,8 @@ class MainWindow : public QMainWindow {
   QSplitter* split_ = nullptr;
   FrameScrubber* scrubber_;
   SlabTree* tree_;
+  TrainingList* training_list_ = nullptr;
+  QMenu* review_menu_ = nullptr;
   SlabPanel* panel_ = nullptr;
   QLabel* banner_;
   QDockWidget *tree_dock_ = nullptr, *panel_dock_ = nullptr;
@@ -212,7 +231,7 @@ class MainWindow : public QMainWindow {
   QLabel *sb_slab_ = nullptr, *sb_zoom_ = nullptr, *sb_cursor_ = nullptr, *sb_dirty_ = nullptr, *sb_sam_ = nullptr,
          *sb_user_ = nullptr;
 
-  QAction *a_open_, *a_save_, *a_export_training_, *a_settings_, *a_quit_, *a_switch_user_;
+  QAction *a_open_, *a_save_, *a_export_training_, *a_open_training_, *a_settings_, *a_quit_, *a_switch_user_;
   QAction *a_prev_frame_, *a_next_frame_, *a_play_, *a_prev_slab_, *a_next_slab_;
   QAction *a_add_joint_, *a_undo_joint_, *a_redo_joint_, *a_review_, *a_flag_;
   QSet<qint64> known_uids_;  // human polygons already on the frame (for the "count it?" prompt)

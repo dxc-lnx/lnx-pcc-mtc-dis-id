@@ -49,9 +49,11 @@ FrameScrubber::FrameScrubber(QWidget* parent) : QWidget(parent) {
   });
 }
 
-void FrameScrubber::set_frames(const std::vector<int>& frames, double fps, const QString& note) {
+void FrameScrubber::set_frames(const std::vector<int>& frames, double fps, const QString& note,
+                               const QStringList& names) {
   set_playing(false);
   frames_ = frames;
+  names_ = names;
   fps_ = fps > 0 ? fps : 10;
   note_ = note;
   index_ = -1;
@@ -105,8 +107,9 @@ void FrameScrubber::show_index(int i, bool emit_change) {
   if (i < 0) {
     label_->setText(note_.isEmpty() ? QStringLiteral("no frames") : note_);
   } else {
-    label_->setText(QStringLiteral("frame %1  (%2 / %3)%4")
-                        .arg(frames_[i])
+    const int f = frames_[i];
+    label_->setText(QStringLiteral("%1  (%2 / %3)%4")
+                        .arg(f >= 0 && f < static_cast<int>(names_.size()) ? names_[f] : QStringLiteral("frame %1").arg(f))
                         .arg(i + 1)
                         .arg(frames_.size())
                         .arg(note_.isEmpty() ? QString() : QStringLiteral("  ⚠ ") + note_));

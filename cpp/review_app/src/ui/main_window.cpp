@@ -11,6 +11,7 @@
 #include "ui/sam_worker.h"
 #include "ui/slab_panel.h"
 #include "ui/slab_tree.h"
+#include "ui/training_list.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -38,6 +39,7 @@
 #include <QShortcut>
 #include <QSlider>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTimer>
@@ -164,6 +166,7 @@ MainWindow::MainWindow(const QString& open_path)
   scrubber_ = new FrameScrubber;
   tree_ = new SlabTree;
   tree_->set_long_threshold(long_slab_ft_);
+  training_list_ = new TrainingList;
   panel_ = new SlabPanel;
   setCentralWidget(build_centre());
   build_docks();
@@ -212,6 +215,7 @@ MainWindow::~MainWindow() {
   }
   scrubber_->disconnect(this);
   tree_->disconnect(this);
+  training_list_->disconnect(this);
   panel_->disconnect(this);
 }
 
@@ -271,7 +275,10 @@ QWidget* MainWindow::build_centre() {
 void MainWindow::build_docks() {
   tree_dock_ = new QDockWidget(QStringLiteral("Videos and slabs"), this);
   tree_dock_->setObjectName("slab_tree_dock");
-  tree_dock_->setWidget(tree_);
+  auto* left = new QStackedWidget;  // the slab tree, or the training list in the training labels view
+  left->addWidget(tree_);
+  left->addWidget(training_list_);
+  tree_dock_->setWidget(left);
   addDockWidget(Qt::LeftDockWidgetArea, tree_dock_);
   panel_dock_ = new QDockWidget(QStringLiteral("Slab"), this);
   panel_dock_->setObjectName("slab_panel_dock");
@@ -304,6 +311,9 @@ void MainWindow::build_actions() {
   a_export_training_ = act(QStringLiteral("&Export Training Labels…"), [this] { export_training_dialog(); }, {},
                            QStringLiteral("Copy the frames with corrected polygons in a folder you choose, with their "
                                           "images, into a YOLO-seg folder for retraining"));
+  a_open_training_ = act(QStringLiteral("Open &Training Labels Folder…"), [this] { open_training_dialog(); }, {},
+                         QStringLiteral("Review, edit and correct the labels of an exported training folder "
+                                        "(images/, labels/); edits are saved in that folder"));
   a_settings_ = act(QStringLiteral("Se&ttings…"), [this] { open_settings(); }, {KS("Ctrl+,")});
   a_switch_user_ = act(QStringLiteral("S&witch User…"), [this] { sign_in(false); }, {KS("Ctrl+Shift+U")},
                        QStringLiteral("Change the name saved with new edits and reviews"));
@@ -439,7 +449,7 @@ void MainWindow::build_menus() {
     }
   };
   QMenu* m = mb->addMenu(QStringLiteral("&File"));
-  add_all(m, {a_open_, a_save_, a_export_training_, nullptr, a_switch_user_, nullptr, a_settings_, nullptr, a_quit_});
+  add_all(m, {a_open_, a_save_, a_export_training_, a_open_training_, nullptr, a_switch_user_, nullptr, a_settings_, nullptr, a_quit_});
   m = mb->addMenu(QStringLiteral("&Edit"));
   add_all(m, {a_undo_, a_redo_, nullptr, a_cut_, a_copy_, a_paste_, a_paste_cursor_, a_paste_next_, a_duplicate_, nullptr,
               a_delete_, a_change_class_, a_reduce_vertices_, a_merge_, a_clean_pieces_, a_select_all_, a_hide_selected_, a_show_hidden_,
@@ -467,6 +477,7 @@ void MainWindow::build_menus() {
   m->addAction(tree_dock_->toggleViewAction());
   m->addAction(panel_dock_->toggleViewAction());
   m = mb->addMenu(QStringLiteral("&Review"));
+  review_menu_ = m;
   add_all(m, {a_prev_frame_, a_next_frame_, a_play_, nullptr, a_prev_slab_, a_next_slab_, nullptr, a_review_, a_flag_,
               nullptr, a_add_joint_, a_undo_joint_, a_redo_joint_});
   m = mb->addMenu(QStringLiteral("&Help"));
@@ -620,6 +631,10 @@ void MainWindow::connect_signals() {
   connect(panel_, &SlabPanel::flag, this, &MainWindow::flag_slab);
   connect(panel_, &SlabPanel::reset_slab, this, &MainWindow::reset_slab);
   connect(scrubber_, &FrameScrubber::frame_changed, this, &MainWindow::show_frame);
+  connect(training_list_, &TrainingList::frame_activated, this, [this](int i) {
+    if (training_list_->accepts(i)) scrubber_->set_current(i);
+  });
+  connect(training_list_, &TrainingList::filter_changed, this, &MainWindow::reset_training_frames);
 }
 
 // ---- startup / project ----------------------------------------------------------------------------------------
@@ -682,6 +697,7 @@ void MainWindow::open_path(const QString& path) {
                          QStringLiteral("No video results (folders with slabs.csv) were found in:\n%1").arg(path));
     return;
   }
+  leave_training();
   leave_presence();
   entries_ = std::move(entries);
   states_.clear();
@@ -806,6 +822,29 @@ void MainWindow::step_slab(int direction) {
 }
 
 void MainWindow::show_frame(int vf) {
+  if (training_) {
+    if (vf < 0 || vf >= training_->stems.size()) return;
+    if (vf != frame_) {
+      if (!save_current()) {
+        scrubber_->blockSignals(true);
+        scrubber_->set_current(frame_);
+        scrubber_->blockSignals(false);
+        return;
+      }
+      const QString& stem = training_->stems[vf];
+      const bool keep = a_keep_view_->isChecked() && canvas_->has_image();
+      canvas_->load(training_->image_path(stem), image_scale, {}, read_labels(training_->label_path(stem)), keep);
+      known_uids_.clear();
+      joint_polys_.clear();
+      frame_ = vf;
+      sam_crop_.reset();
+    }
+    training_list_->set_current(vf);
+    update_status_line();
+    update_enabled();
+    canvas_->setFocus();
+    return;
+  }
   const Video* vid = video();
   VideoState* st = state();
   if (!vid || !st || vf < 0) return;
@@ -836,6 +875,22 @@ void MainWindow::show_frame(int vf) {
 bool MainWindow::is_dirty() const { return frame_ >= 0 && !canvas_->undo_stack()->isClean(); }
 
 bool MainWindow::save_current() {
+  if (training_) {
+    if (!is_dirty()) return true;
+    const QString& stem = training_->stems[frame_];
+    try {
+      write_labels(training_->label_path(stem), canvas_->human());
+    } catch (const std::exception& e) {
+      QMessageBox::critical(this, QStringLiteral("Save failed"),
+                            QStringLiteral("Could not save %1:\n%2").arg(training_->label_path(stem), QString::fromUtf8(e.what())));
+      return false;
+    }
+    canvas_->undo_stack()->setClean();
+    training_edited_.insert(stem);
+    refresh_training_row(frame_);
+    sb_dirty_->clear();
+    return true;
+  }
   const Video* vid = video();
   VideoState* st = state();
   if (!vid || !st) return true;
@@ -894,9 +949,23 @@ void MainWindow::export_training_dialog() {
   const QString from = pick.from(), out = pick.to();
   settings_.setValue("export_from", from);
   settings_.setValue("export_dir", out);
+  const QStringList changed = changed_export_targets(from, out);
   const qsizetype existing = QDir(QDir(out).filePath("images")).entryList(QDir::Files).size() +
                              QDir(QDir(out).filePath("labels")).entryList(QDir::Files).size();
-  if (existing > 0 &&
+  if (!changed.isEmpty()) {
+    QStringList names;
+    for (const QString& f : changed.mid(0, 5)) names << QFileInfo(f).fileName();
+    if (changed.size() > 5) names << QStringLiteral("…");
+    if (QMessageBox::warning(this, QStringLiteral("Export Training Labels"),
+                             QStringLiteral("%1 label file(s) in %2 differ from the project's version, most likely "
+                                            "corrected in the training folder. Exporting replaces them with the "
+                                            "project's version:\n%3\n\nContinue?")
+                                 .arg(changed.size())
+                                 .arg(QDir::toNativeSeparators(out), names.join('\n')),
+                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+      return;
+    }
+  } else if (existing > 0 &&
       QMessageBox::question(this, QStringLiteral("Export Training Labels"),
                             QStringLiteral("%1 already has %2 file(s) in images/ and labels/. Files with the same name "
                                            "will be replaced, the others kept.\n\nContinue?")
@@ -932,6 +1001,126 @@ void MainWindow::export_training_dialog() {
     if (r.missing_images.size() > 5) msg += QStringLiteral("\n…");
   }
   QMessageBox::information(this, QStringLiteral("Export Training Labels"), msg);
+  if (training_ && QDir(out).absolutePath() == training_->dir) open_training(training_->dir);  // show what changed
+}
+
+QString MainWindow::current_image_path() const {
+  if (frame_ < 0) return QString();
+  if (training_) return training_->image_path(training_->stems.value(frame_));
+  const Video* vid = video();
+  return vid ? vid->image_path(frame_) : QString();
+}
+
+void MainWindow::open_training_dialog() {
+  QString start = settings_.value("training_dir").toString();
+  if (start.isEmpty()) start = settings_.value("export_dir").toString();
+  if (start.isEmpty()) start = QDir::homePath();
+  const QString path = QFileDialog::getExistingDirectory(this, QStringLiteral("Open training labels folder"), start);
+  if (!path.isEmpty()) open_training(path);
+}
+
+bool MainWindow::open_training(const QString& dir) {
+  const QString title = QStringLiteral("Open Training Labels Folder");
+  TrainingSet set;
+  try {
+    set = load_training_set(dir);
+  } catch (const std::exception& e) {
+    QMessageBox::warning(this, title, QString::fromUtf8(e.what()));
+    return false;
+  }
+  if (set.stems.isEmpty()) {
+    QMessageBox::warning(this, title,
+                         QStringLiteral("No images (images/*.jpg) in %1.").arg(QDir::toNativeSeparators(set.dir)));
+    return false;
+  }
+  if (!save_current()) return false;
+  if (expiry_cfg_.expires_on) {
+    const expiry::Result r = expiry::check(expiry::default_store(), expiry_cfg_);
+    if (r.blocks()) {
+      QMessageBox::critical(this, QStringLiteral("PCC Review"), expiry::message(r, expiry_cfg_));
+      if (r.status != expiry::Status::ClockBack) close();
+      return false;
+    }
+  }
+  scrubber_->set_playing(false);
+  const bool same = training_ && training_->dir == set.dir;
+  if (!training_) {  // leaving the slab view: no video is open any more
+    mode_before_training_ = canvas_->mode();
+    panel_was_visible_ = panel_dock_->isVisible();
+    leave_presence();
+    banner_->hide();
+    for (auto& st : states_) {
+      if (st) st->joint_undo->deleteLater();
+    }
+    states_.clear();
+    entries_.clear();
+    root_.clear();
+    video_ = slab_ = -1;
+    tree_->set_videos({}, {});
+  }
+  frame_ = -1;
+  training_ = std::move(set);
+  if (!same) training_edited_.clear();
+  settings_.setValue("training_dir", training_->dir);
+  static_cast<QStackedWidget*>(tree_dock_->widget())->setCurrentWidget(training_list_);
+  tree_dock_->setWindowTitle(QStringLiteral("Training labels"));
+  panel_dock_->hide();
+  review_menu_->menuAction()->setVisible(false);
+  set_mode(DisplayMode::Human);
+  training_list_->set_frames(training_->stems);
+  for (int i = 0; i < training_->stems.size(); ++i) refresh_training_row(i);
+  reset_training_frames();
+  if (scrubber_->current() < 0) show_frame(0);  // the filter shows none: still open the first frame
+  statusBar()->showMessage(QStringLiteral("Opened %1 training frame(s) from %2. Edits are saved in its labels/ folder.")
+                               .arg(training_->stems.size())
+                               .arg(QDir::toNativeSeparators(training_->dir)),
+                           8000);
+  if (!training_->missing_images.isEmpty()) {
+    QString msg = QStringLiteral("%1 label file(s) have no image in images/ and are not shown:\n%2")
+                      .arg(training_->missing_images.size())
+                      .arg(training_->missing_images.mid(0, 5).join('\n'));
+    if (training_->missing_images.size() > 5) msg += QStringLiteral("\n…");
+    QMessageBox::information(this, title, msg);
+  }
+  update_enabled();
+  return true;
+}
+
+void MainWindow::leave_training() {
+  if (!training_) return;
+  scrubber_->set_playing(false);
+  training_.reset();
+  training_edited_.clear();
+  frame_ = -1;
+  training_list_->set_frames({});
+  static_cast<QStackedWidget*>(tree_dock_->widget())->setCurrentWidget(tree_);
+  tree_dock_->setWindowTitle(QStringLiteral("Videos and slabs"));
+  if (panel_was_visible_) panel_dock_->show();
+  review_menu_->menuAction()->setVisible(true);
+  set_mode(mode_before_training_);
+  sb_slab_->clear();
+  setWindowTitle(QStringLiteral("PCC Review"));
+}
+
+void MainWindow::refresh_training_row(int i) {
+  if (!training_ || i < 0 || i >= training_->stems.size()) return;
+  const QString& stem = training_->stems[i];
+  const Polygons polys = i == frame_ ? canvas_->human() : read_labels(training_->label_path(stem));
+  QSet<int> classes;
+  for (const Polygon& p : polys) classes.insert(p.cls);
+  training_list_->set_row(i, static_cast<int>(polys.size()), classes, training_edited_.contains(stem));
+}
+
+void MainWindow::reset_training_frames() {
+  if (!training_) return;
+  const std::vector<int> frames = training_list_->visible();
+  const int keep = frame_;
+  scrubber_->blockSignals(true);
+  scrubber_->set_frames(frames, 5, frames.empty() ? QStringLiteral("no frame matches the filter") : QString(),
+                        training_->stems);
+  if (keep >= 0) scrubber_->set_current(keep);  // the frame, else the nearest one the filter shows
+  scrubber_->blockSignals(false);
+  if (scrubber_->current() >= 0) show_frame(scrubber_->current());
 }
 
 // Announce this reviewer in the video's review/review_presence; a video someone else has open is read-only.
@@ -961,6 +1150,16 @@ void MainWindow::leave_presence() {
 }
 
 void MainWindow::update_status_line() {
+  if (training_) {
+    const QString stem = frame_ >= 0 ? training_->stems.value(frame_) : QString();
+    sb_slab_->setText(QStringLiteral("Training labels: %1 • frame %2 / %3 • %4")
+                          .arg(QDir::toNativeSeparators(training_->dir))
+                          .arg(frame_ + 1)
+                          .arg(training_->stems.size())
+                          .arg(stem));
+    setWindowTitle(QStringLiteral("%1 — %2 — Training labels — PCC Review").arg(stem, QDir(training_->dir).dirName()));
+    return;
+  }
   const Video* vid = video();
   const VideoState* st = state();
   if (!vid || !st || slab_ < 0 || slab_ >= static_cast<int>(st->slabs.size())) {
@@ -982,7 +1181,7 @@ void MainWindow::set_mode(DisplayMode mode) {
   if (canvas_->is_drafting()) canvas_->finish_draft();
   a_mode_[int(mode)]->setChecked(true);
   canvas_->set_mode(mode);
-  settings_.setValue("display_mode", mode_key(mode));
+  if (!training_) settings_.setValue("display_mode", mode_key(mode));
   const bool split = mode == DisplayMode::Both;
   ai_pane_->setVisible(split);
   human_header_->setVisible(split);
@@ -998,6 +1197,8 @@ void MainWindow::set_mode(DisplayMode mode) {
                                          "<span style=\"color:#00b43c\">+ added</span> "
                                          "<span style=\"color:#ff8c00\">✎ edited</span> "
                                          "<span style=\"color:#e61e1e\">× deleted (left)</span> "));
+  } else if (training_) {
+    mode_banner_->setText(QStringLiteral("<b style=\"color:#1f6f3a\">Training labels (editable)</b> "));
   } else {
     mode_banner_->setText(QStringLiteral("<b>Human (reviewed) view</b> "));
   }
@@ -1006,7 +1207,7 @@ void MainWindow::set_mode(DisplayMode mode) {
 
 void MainWindow::load_ai_pane() {
   const Video* vid = video();
-  if (!vid || frame_ < 0 || canvas_->mode() != DisplayMode::Both || !canvas_->has_image()) return;
+  if (training_ || !vid || frame_ < 0 || canvas_->mode() != DisplayMode::Both || !canvas_->has_image()) return;
   ai_canvas_->set_compare_human(&canvas_->human());
   const QPixmap pix = canvas_->pixmap();
   ai_canvas_->load(vid->image_path(frame_), image_scale, canvas_->ai(), {}, false, &pix);
@@ -1062,13 +1263,12 @@ void MainWindow::to_sam() {
 }
 
 void MainWindow::on_sam_prompt() {
-  const Video* vid = video();
   Points pts;
   std::vector<int> labels;
   cv::Rect2d visible;
   canvas_->sam_prompt(&pts, &labels, &visible);
-  if (!vid || frame_ < 0 || pts.empty()) return;
-  const QString image = vid->image_path(frame_);
+  const QString image = current_image_path();
+  if (image.isEmpty() || pts.empty()) return;
   const QSize sz = canvas_->img_size();
   if (!sam_crop_ || sam_crop_->first != image || !crop_contains(sam_crop_->second, pts)) {
     sam_crop_ = std::make_pair(image, choose_crop(sz.width(), sz.height(), visible, pts));
@@ -1173,6 +1373,12 @@ void MainWindow::update_enabled() {
   const bool joint_edit = has_frame && st && !st->locked;
   a_undo_joint_->setEnabled(joint_edit && st->joint_undo->canUndo());
   a_redo_joint_->setEnabled(joint_edit && st->joint_undo->canRedo());
+  // the training labels view has polygons only: no AI layer, slabs, joints or review
+  a_mode_[int(DisplayMode::Ai)]->setEnabled(!training_);
+  a_mode_[int(DisplayMode::Both)]->setEnabled(!training_);
+  if (training_) {
+    for (QAction* a : {a_paste_next_, a_add_joint_, a_review_, a_flag_, a_prev_slab_, a_next_slab_}) a->setEnabled(false);
+  }
   update_undo_actions();
 }
 
@@ -1226,7 +1432,7 @@ void MainWindow::clean_pieces() {
                                .arg(r.divided)
                                .arg(r.parts),
                            6000);
-  panel_->show_count_prompt(QStringLiteral("Piece"));  // the Piece count comes from the pipeline: offer +1
+  if (!training_) panel_->show_count_prompt(QStringLiteral("Piece"));  // the Piece count comes from the pipeline: offer +1
 }
 
 void MainWindow::select_all() {
@@ -1387,7 +1593,7 @@ void MainWindow::duplicate_selected() {
 
 // Paste into the following exported frames of this slab, straight to their reviewed label files
 void MainWindow::paste_to_next_frames() {
-  if (!require_editable()) return;
+  if (training_ || !require_editable()) return;
   const Clip clip = clip_polys();
   if (clip.empty()) {
     statusBar()->showMessage(QStringLiteral("Clipboard is empty – copy polygon(s) first."), 3000);
@@ -1762,7 +1968,7 @@ void MainWindow::check_added_polygons() {
       cls = class_get(p.cls).name;
   }
   known_uids_ = now;
-  if (!cls.isEmpty()) panel_->show_count_prompt(cls);
+  if (!cls.isEmpty() && !training_) panel_->show_count_prompt(cls);
 }
 
 // A Transverse_joint polygon the reviewer added, pasted or changed: its centre line becomes its joint's line on

@@ -124,6 +124,7 @@ if(DR_BUILD_APP)
     src/ui/dialogs.cpp
     src/ui/frame_scrubber.cpp
     src/ui/slab_tree.cpp
+    src/ui/training_list.cpp
     src/ui/slab_panel.cpp
     src/ui/main_window.cpp
   )

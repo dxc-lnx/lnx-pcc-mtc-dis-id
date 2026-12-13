@@ -95,6 +95,16 @@ folder updates it. A label file whose image is missing is skipped and listed. Wh
 same video, the second one's frames get `__<project folder>` added to the name. Split it into train/valid, or
 merge it into a `data/segment_vNN` set, before training.
 
+*File › Open Training Labels Folder…* opens such a folder (or its `images/` or `labels/` folder) to review and
+correct its labels before training. The left dock lists its frames with their polygon count; *Show* narrows it
+to the frames edited this session, the empty ones, or those with a given class, and Left / Right step through
+the frames shown. Every polygon tool works (SAM too); there is no AI layer, slabs, joints or review status.
+Edits are saved to the folder's `labels/<frame>.txt` (when changing frames, on Save and on quit), never to the
+project. An image without a label file is an empty frame; a label file without its image is listed and not
+shown. *File › Open Project Folder…* returns to the slab view. Because exporting again replaces files of the
+same name, Export first lists the label files in the folder that differ from the project's version (corrected
+there) and asks before replacing them.
+
 A video one reviewer has open is read-only for everyone else (their name is shown); different videos can be
 reviewed at the same time.
 
@@ -246,7 +256,8 @@ AC Distress Review icon (dark asphalt with lane paint). The files are committed,
   joint rules (parity with the pipeline), joint edits, review state, slab images, training label export.
 - `dr_ui_smoke` opens a copy of `tests/data/pcc_clip` in the real window on Qt's offscreen platform and clicks
   through it: slab, frames, Polygon Delete, Add + undo, split view, SAM, count +1, Add Joint, undo, Delete
-  joint, Mark reviewed, Export Training Labels, read-only lock. `dr_ui_smoke <screenshot dir> [project dir]` keeps screenshots and the
+  joint, Mark reviewed, Export Training Labels, Open Training Labels Folder (edit, save, filter, back to the
+  project), read-only lock. `dr_ui_smoke <screenshot dir> [project dir]` keeps screenshots and the
   reviewed project.
 - `sam_probe <image> x,y[,label]... [--device cpu|gpu] [--model sam2.1_t]`: SAM from the command line.
 

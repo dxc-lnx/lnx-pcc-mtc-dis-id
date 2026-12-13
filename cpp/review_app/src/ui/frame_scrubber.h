@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 #include <vector>
@@ -23,7 +24,10 @@ class FrameScrubber : public QWidget {
 
   // Video frames to step through (sorted), the playback rate in frames per second, and a note shown instead
   // of the range when there is one (e.g. "no exported frame in this slab").
-  void set_frames(const std::vector<int>& frames, double fps, const QString& note = QString());
+  // `names` (by frame value) are shown instead of "frame N" when given (the training labels view: frames are the
+  // folder's indexes, names its stems).
+  void set_frames(const std::vector<int>& frames, double fps, const QString& note = QString(),
+                  const QStringList& names = QStringList());
   const std::vector<int>& frames() const { return frames_; }
   int current() const;  // video frame, -1 when empty
   void set_current(int video_frame);  // nearest frame of the list; emits frame_changed when it changes
@@ -40,6 +44,7 @@ class FrameScrubber : public QWidget {
   int index_ = -1;
   double fps_ = 10;
   QString note_;
+  QStringList names_;
   QToolButton *prev_, *next_, *play_;
   QSlider* slider_;
   QLabel* label_;

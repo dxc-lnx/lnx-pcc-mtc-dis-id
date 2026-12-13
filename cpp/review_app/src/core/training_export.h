@@ -44,4 +44,22 @@ TrainingExport export_training_labels(const QString& root, const QString& out_di
 // The data.yaml text: relative paths (path: ., train/val: images) and the class names by id, as pcc_core writes it.
 QString training_data_yaml();
 
+// Label files in out_dir/labels/ that export_training_labels(root, out_dir) would replace and whose bytes differ
+// from the project's label (most likely corrected in the training folder). Paths, in export order.
+QStringList changed_export_targets(const QString& root, const QString& out_dir);
+
+// A training labels folder (an export) opened for review (File › Open Training Labels Folder…). Its frames are the
+// images; a frame without a label file has no polygons, and saving it creates the file.
+struct TrainingSet {
+  QString dir;                 // absolute
+  QStringList stems;           // images/*.jpg, sorted
+  QStringList missing_images;  // labels/*.txt without their image (not shown)
+  QString image_path(const QString& stem) const;
+  QString label_path(const QString& stem) const;
+};
+
+// `dir` may also be its images/ or labels/ folder (then its parent is used). Throws std::runtime_error when there is
+// no images/ folder.
+TrainingSet load_training_set(const QString& dir);
+
 }  // namespace dr
