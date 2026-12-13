@@ -8,6 +8,7 @@
 // Joint keys: AI joint "J<joint_id>", promoted fragment "T<track>", manual "M<n>". Frames are processed frames.
 #pragma once
 
+#include "core/label_io.h"
 #include "core/project.h"
 
 #include <QHash>
@@ -15,6 +16,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -60,6 +62,9 @@ struct JointEdits {
   std::vector<int> promoted;
   std::vector<ManualJoint> manual;
   int next_manual = 1;
+  // AI joints and fragments ("J<n>", "T<n>") placed by the reviewer on given frames (dragged with the Joint tool,
+  // or from a Transverse_joint polygon): each replaces the detections of that frame
+  std::map<QString, std::vector<Keyframe>> placed;
   bool operator==(const JointEdits& o) const;
 };
 
@@ -103,6 +108,15 @@ struct SlabDef {
 };
 
 std::vector<SlabDef> slabs_of(const JointSet& joints);
+
+// Centre line of a Transverse_joint polygon (normalized points) in imgsz px, as pcc_core.joints.mask_center_line
+// fits the detector's mask: least squares over the filled polygon's pixels. Nothing for an empty polygon.
+std::optional<Line> polygon_center_line(const Points& normalized, int imgsz);
+
+// The joint a Transverse_joint line on `frame` belongs to, or empty when it is a joint of its own: the nearest
+// joint in view when close; above every joint in view, the next joint to come into view (if the line is above
+// where that joint is first seen); below them all, the last joint passed (if below where it was last seen).
+QString match_joint_polygon(const JointSet& joints, int frame, const Line& line);
 
 // Per slab (same order as `slabs`): counted class name -> count, by the pipeline's rules (distress -> slab by
 // bracketing majority, lane filter at the distress's height, tracks split at gaps, count_slab_distresses).

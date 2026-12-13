@@ -230,7 +230,7 @@ void Canvas::set_joint_lines(const std::vector<JointDraw>& lines) {
     label->setTransform(QTransform::fromTranslate(2, at.y() < th ? 2 : -th - 2));
     scene()->addItem(label);
     joint_items_.push_back(label);
-    if (tool_ == Tool::Joint && j.key.startsWith(u'M')) {  // end handles: drag one to tilt the joint
+    if (tool_ == Tool::Joint) {  // end handles: drag one to tilt the joint
       for (const QPointF& end : {QPointF(j.line.xl, j.line.yl), QPointF(j.line.xr, j.line.yr)}) {
         QPen hp(color, 1.5);
         hp.setCosmetic(true);
@@ -263,11 +263,10 @@ void Canvas::update_joint_preview(const Line& l) {
   joint_preview_->setLine(QLineF(l.xl, l.yl, l.xr, l.yr));
 }
 
-std::optional<Canvas::JointHit> Canvas::hit_manual_joint(const QPointF& view_pos) const {
+std::optional<Canvas::JointHit> Canvas::hit_joint(const QPointF& view_pos) const {
   // ends first (within 12 screen px), then the line (within 8)
   std::optional<JointHit> line_hit;
   for (const JointDraw& j : joint_lines_) {
-    if (!j.key.startsWith(u'M')) continue;
     const QPointF a = mapFromScene(QPointF(j.line.xl, j.line.yl)), b = mapFromScene(QPointF(j.line.xr, j.line.yr));
     const QPointF da = view_pos - a, db = view_pos - b;
     if (std::hypot(da.x(), da.y()) <= 12) return JointHit{&j, 0};
@@ -765,8 +764,8 @@ void Canvas::mousePressEvent(QMouseEvent* event) {
       cancel_joint();
     } else if (event->button() == Qt::LeftButton) {
       const QPointF sp = clamp_to_image(mapToScene(event->position().toPoint()));
-      if (!joint_a_) {  // on a drawn (manual) joint: drag its line (move it) or one end (tilt it)
-        if (const auto hit = hit_manual_joint(event->position())) {
+      if (!joint_a_) {  // on a joint: drag its line (move it) or one end (tilt it) on this frame
+        if (const auto hit = hit_joint(event->position())) {
           drag_key_ = hit->joint->key;
           drag_line_ = hit->joint->line;
           drag_end_ = hit->end;
@@ -838,7 +837,7 @@ void Canvas::mouseMoveEvent(QMouseEvent* event) {
     } else if (joint_a_) {
       update_joint_preview({joint_a_->x(), joint_a_->y(), c.x(), c.y()});
     } else if (!pan_start_ && !space_down_ && event->buttons() == Qt::NoButton) {
-      const auto hit = hit_manual_joint(event->position());
+      const auto hit = hit_joint(event->position());
       viewport()->setCursor(!hit ? Qt::CrossCursor : hit->end < 0 ? Qt::SizeAllCursor : Qt::PointingHandCursor);
     }
   }

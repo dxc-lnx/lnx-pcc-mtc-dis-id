@@ -1,6 +1,7 @@
 #include "core/joints.h"
 
 #include "core/classes.h"
+#include "core/geometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -94,17 +95,22 @@ double line_y(const Line& l, double x) {
 }
 
 bool JointEdits::operator==(const JointEdits& o) const {
+  const auto same_keys = [](const std::vector<Keyframe>& a, const std::vector<Keyframe>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t k = 0; k < a.size(); ++k) {
+      const Line &p = a[k].line, &q = b[k].line;
+      if (a[k].frame != b[k].frame || p.xl != q.xl || p.yl != q.yl || p.xr != q.xr || p.yr != q.yr) return false;
+    }
+    return true;
+  };
   if (deleted != o.deleted || same != o.same || promoted != o.promoted || next_manual != o.next_manual ||
-      manual.size() != o.manual.size())
+      manual.size() != o.manual.size() || placed.size() != o.placed.size())
     return false;
   for (size_t i = 0; i < manual.size(); ++i) {
-    const auto &a = manual[i], &b = o.manual[i];
-    if (a.key != b.key || a.keys.size() != b.keys.size()) return false;
-    for (size_t k = 0; k < a.keys.size(); ++k) {
-      const Line &p = a.keys[k].line, &q = b.keys[k].line;
-      if (a.keys[k].frame != b.keys[k].frame || p.xl != q.xl || p.yl != q.yl || p.xr != q.xr || p.yr != q.yr)
-        return false;
-    }
+    if (manual[i].key != o.manual[i].key || !same_keys(manual[i].keys, o.manual[i].keys)) return false;
+  }
+  for (auto a = placed.begin(), b = o.placed.begin(); a != placed.end(); ++a, ++b) {
+    if (a->first != b->first || !same_keys(a->second, b->second)) return false;
   }
   return true;
 }
@@ -196,6 +202,26 @@ JointSet::JointSet(const Video& v, const JointEdits& e) : cx_(v.run.imgsz / 2.0)
     });
   }
   for (const QString& k : e.deleted) obs.erase(k);
+  // the reviewer's lines replace the detections of their frames (a key merged into a same-joint group: the group)
+  for (const auto& [key, frames] : e.placed) {
+    if (e.deleted.contains(key)) continue;
+    auto it = obs.find(key);
+    for (const QStringList& g : e.same) {
+      if (it != obs.end() || !g.contains(key)) continue;
+      for (const QString& k : g) {
+        if ((it = obs.find(k)) != obs.end()) break;
+      }
+    }
+    if (it == obs.end() || it->second.empty()) continue;
+    auto& list = it->second;
+    const int track_id = list.front().track_id;
+    for (const Keyframe& k : frames) {
+      list.erase(std::remove_if(list.begin(), list.end(), [&](const JointObs& o) { return o.frame == k.frame; }),
+                 list.end());
+      list.push_back({k.frame, track_id, k.line});
+    }
+    std::stable_sort(list.begin(), list.end(), [](const JointObs& a, const JointObs& b) { return a.frame < b.frame; });
+  }
 
   std::vector<Entry> tracks;
   for (auto& [key, list] : obs) {
@@ -466,6 +492,62 @@ std::vector<QHash<QString, int>> auto_counts(const Video& v, const JointSet& js,
     }
   }
   return counts;
+}
+
+// ---- Transverse_joint polygons -------------------------------------------------------------------------------
+
+std::optional<Line> polygon_center_line(const Points& normalized, int imgsz) {
+  if (normalized.size() < 3 || imgsz <= 0) return std::nullopt;
+  cv::Mat mask = cv::Mat::zeros(imgsz, imgsz, CV_8U);
+  fill_points(mask, normalized, imgsz, imgsz, {0, 0}, 255);
+  std::vector<cv::Point> px;
+  cv::findNonZero(mask, px);
+  if (px.empty()) return std::nullopt;
+  int x0 = px.front().x, x1 = x0;
+  double sx = 0, sy = 0;
+  for (const cv::Point& p : px) x0 = std::min(x0, p.x), x1 = std::max(x1, p.x), sx += p.x, sy += p.y;
+  const double n = static_cast<double>(px.size()), mx = sx / n, my = sy / n;
+  if (x1 - x0 < 2) return Line{static_cast<double>(x0), my, static_cast<double>(x1), my};
+  double sxx = 0, sxy = 0;
+  for (const cv::Point& p : px) sxx += (p.x - mx) * (p.x - mx), sxy += (p.x - mx) * (p.y - my);
+  const double a = sxy / sxx, b = my - a * mx;
+  return Line{static_cast<double>(x0), a * x0 + b, static_cast<double>(x1), a * x1 + b};
+}
+
+QString match_joint_polygon(const JointSet& js, int frame, const Line& line) {
+  const double cx = (line.xl + line.xr) / 2, y = line_y(line, cx);
+  struct Seen {
+    int i;
+    double y;
+  };
+  std::vector<Seen> in_view;
+  for (int i = 0; i < js.size(); ++i) {
+    if (js.first_frame(i) <= frame && frame <= js.last_frame(i)) in_view.push_back({i, js.y_at(i, frame, cx)});
+  }
+  std::sort(in_view.begin(), in_view.end(), [](const Seen& a, const Seen& b) { return a.y < b.y; });
+  if (!in_view.empty()) {
+    // the nearest joint in view, when within max(20 px, 30% of its gap to the next joint in view on that side)
+    size_t best = 0;
+    for (size_t k = 1; k < in_view.size(); ++k) {
+      if (std::abs(in_view[k].y - y) < std::abs(in_view[best].y - y)) best = k;
+    }
+    const double d = y - in_view[best].y;
+    double tol = 20;
+    const size_t other = d < 0 ? best - 1 : best + 1;  // wraps past the ends: no neighbour on that side
+    if (other < in_view.size()) tol = std::max(tol, 0.3 * std::abs(in_view[other].y - in_view[best].y));
+    if (std::abs(d) <= tol) return js.key(in_view[best].i);
+    if (y > in_view.front().y && y < in_view.back().y) return {};  // between joints in view: a joint of its own
+  }
+  const bool above = in_view.empty() || y < in_view.front().y;
+  int pick = -1;
+  for (int i = 0; i < js.size(); ++i) {
+    if (above && js.first_frame(i) > frame && (pick < 0 || js.first_frame(i) < js.first_frame(pick))) pick = i;
+    if (!above && js.last_frame(i) < frame && (pick < 0 || js.last_frame(i) > js.last_frame(pick))) pick = i;
+  }
+  if (pick < 0) return {};
+  // joints move down the image: before it is seen it is higher than where it is first seen, after it is lower
+  const double ref = js.y_at(pick, above ? js.first_frame(pick) : js.last_frame(pick), cx);
+  return (above ? y < ref : y > ref) ? js.key(pick) : QString();
 }
 
 // ---- drawing -------------------------------------------------------------------------------------------------

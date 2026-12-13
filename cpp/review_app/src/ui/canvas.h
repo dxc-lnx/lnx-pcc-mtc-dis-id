@@ -175,7 +175,7 @@ class Canvas : public QGraphicsView {
   void sam_region_mode_changed(bool on);
   void sam_accepted();  // SAM polygon(s) added: main window returns to the Select tool
   void joint_drawn(const dr::Line& line);                    // Joint tool: two clicks (image px)
-  void joint_moved(const QString& key, const dr::Line& line);  // Joint tool: a manual joint dragged
+  void joint_moved(const QString& key, const dr::Line& line);  // Joint tool: a joint dragged on this frame
 
  protected:
   void wheelEvent(QWheelEvent* event) override;
@@ -235,7 +235,7 @@ class Canvas : public QGraphicsView {
   std::vector<JointDraw> joint_lines_;              // as drawn, for the Joint tool's hit test
   std::optional<QPointF> joint_a_;                  // Joint tool: first click
   QGraphicsLineItem* joint_preview_ = nullptr;
-  QString drag_key_;                                // Joint tool: manual joint being dragged
+  QString drag_key_;                                // Joint tool: joint being dragged
   Line drag_line_;
   QPointF drag_start_;
   int drag_end_ = -1;                               // -1: the whole line, 0: its left end, 1: its right end
@@ -243,7 +243,7 @@ class Canvas : public QGraphicsView {
     const JointDraw* joint;
     int end;  // as drag_end_
   };
-  std::optional<JointHit> hit_manual_joint(const QPointF& view_pos) const;  // a drawn (manual) joint's line or end
+  std::optional<JointHit> hit_joint(const QPointF& view_pos) const;  // a joint line or one of its ends
   Line dragged_joint_line(const QPointF& scene_pos) const;
   void cancel_joint();
   void update_joint_preview(const Line& l);

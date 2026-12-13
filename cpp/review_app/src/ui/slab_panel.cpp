@@ -23,8 +23,10 @@ SlabPanel::SlabPanel(QWidget* parent) : QWidget(parent) {
   status_->setWordWrap(true);
 
   auto* joints = new QGroupBox(QStringLiteral("Joints"));
-  add_joint_ = new QPushButton(QStringLiteral("Add joint (J)"));
-  add_joint_->setToolTip(QStringLiteral("Draw a missed (or fake) transverse joint: click its two ends on this frame"));
+  add_joint_ = new QPushButton(QStringLiteral("Add / move joint (J)"));
+  add_joint_->setToolTip(QStringLiteral(
+      "On this frame: click two ends to add a missed joint; drag any joint line to move it, or an end to tilt it.\n"
+      "Adding or editing a Transverse_joint polygon also moves its joint here."));
   delete_ = new QToolButton;
   delete_->setText(QStringLiteral("Delete joint"));
   delete_->setPopupMode(QToolButton::InstantPopup);
@@ -41,8 +43,9 @@ SlabPanel::SlabPanel(QWidget* parent) : QWidget(parent) {
   keyframes_->setText(QStringLiteral("Keyframes"));
   keyframes_->setPopupMode(QToolButton::InstantPopup);
   keyframes_->setToolTip(QStringLiteral(
-      "Frames where you placed a drawn joint (solid line). Elsewhere it keeps its place between the neighbouring "
-      "joints (dashed). With Add joint (J) on, drag its line to move it or an end to tilt it: that adds a keyframe."));
+      "Frames where you placed this slab's joints (solid line). Elsewhere an AI joint follows its detections and a "
+      "drawn joint keeps its place between the neighbouring joints (dashed). With the Joint tool (J) on, drag its line to move it or an end to tilt it, or edit its "
+      "Transverse_joint polygon: that adds a keyframe."));
   auto* jl = new QGridLayout(joints);
   jl->addWidget(add_joint_, 0, 0);
   jl->addWidget(delete_, 0, 1);

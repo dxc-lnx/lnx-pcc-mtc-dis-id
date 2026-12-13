@@ -68,16 +68,24 @@ void ReviewState::load() {
     edits_.same.push_back(group);
   }
   for (const auto& t : j.value("promoted").toArray()) edits_.promoted.push_back(t.toInt());
+  const auto read_keys = [this](const QJsonArray& a) {
+    std::vector<Keyframe> keys;
+    for (const auto& k : a) {
+      const QJsonObject ko = k.toObject();
+      keys.push_back({ko.value("frame").toInt() / stride_,
+                      {ko.value("xl").toDouble(), ko.value("yl").toDouble(), ko.value("xr").toDouble(),
+                       ko.value("yr").toDouble()}});
+    }
+    return keys;
+  };
   for (const auto& m : j.value("manual").toArray()) {
     const QJsonObject mo = m.toObject();
-    ManualJoint mj{mo.value("key").toString(), {}};
-    for (const auto& k : mo.value("keys").toArray()) {
-      const QJsonObject ko = k.toObject();
-      mj.keys.push_back({ko.value("frame").toInt() / stride_,
-                         {ko.value("xl").toDouble(), ko.value("yl").toDouble(), ko.value("xr").toDouble(),
-                          ko.value("yr").toDouble()}});
-    }
-    edits_.manual.push_back(mj);
+    edits_.manual.push_back({mo.value("key").toString(), read_keys(mo.value("keys").toArray())});
+  }
+  for (const auto& p : j.value("placed").toArray()) {
+    const QJsonObject po = p.toObject();
+    std::vector<Keyframe> keys = read_keys(po.value("keys").toArray());
+    if (!keys.empty()) edits_.placed[po.value("key").toString()] = std::move(keys);
   }
   edits_.next_manual = j.value("next_manual").toInt(1);
   for (const auto& l : j.value("log").toArray()) {
@@ -186,23 +194,26 @@ void ReviewState::save() {
   atomic_write_text(status_path(), QString::fromUtf8(QJsonDocument(st).toJson()));
 
   // joints_reviewed.json: one editor per video (presence lock), written whole
-  QJsonArray deleted, same, promoted, manual, log;
+  QJsonArray deleted, same, promoted, manual, placed, log;
   QStringList del(edits_.deleted.begin(), edits_.deleted.end());
   del.sort();
   for (const QString& k : del) deleted.append(k);
   for (const QStringList& g : edits_.same) same.append(QJsonArray::fromStringList(g));
   for (int t : edits_.promoted) promoted.append(t);
-  for (const ManualJoint& m : edits_.manual) {
+  const auto write_keys = [this](const std::vector<Keyframe>& ks) {
     QJsonArray keys;
-    for (const Keyframe& k : m.keys) {
+    for (const Keyframe& k : ks) {
       keys.append(QJsonObject{{"frame", k.frame * stride_}, {"xl", k.line.xl}, {"yl", k.line.yl},
                               {"xr", k.line.xr}, {"yr", k.line.yr}});
     }
-    manual.append(QJsonObject{{"key", m.key}, {"keys", keys}});
-  }
+    return keys;
+  };
+  for (const ManualJoint& m : edits_.manual) manual.append(QJsonObject{{"key", m.key}, {"keys", write_keys(m.keys)}});
+  for (const auto& [key, ks] : edits_.placed) placed.append(QJsonObject{{"key", key}, {"keys", write_keys(ks)}});
   for (const LogEntry& l : log_) log.append(QJsonObject{{"time", l.time}, {"reviewer", l.reviewer}, {"what", l.what}});
   const QJsonObject j{{"version", 1}, {"deleted", deleted},   {"same", same},
-                      {"promoted", promoted}, {"manual", manual}, {"next_manual", edits_.next_manual},
+                      {"promoted", promoted}, {"manual", manual}, {"placed", placed},
+                      {"next_manual", edits_.next_manual},
                       {"log", log}};
   atomic_write_text(joints_path(), QString::fromUtf8(QJsonDocument(j).toJson()));
   dirty_.clear();
@@ -267,7 +278,7 @@ void write_slabs_reviewed(const Video& v, const JointSet& js, const std::vector<
     for (auto it = n.begin(); it != n.end(); ++it) row.insert(it.key(), QString::number(it.value()));
     QString image = new_images.value(s.key());
     const auto m = ai_key.match(s.key());
-    if (m.hasMatch() && m.captured(2).toInt() == m.captured(1).toInt() + 1) {
+    if (image.isEmpty() && m.hasMatch() && m.captured(2).toInt() == m.captured(1).toInt() + 1) {  // the AI's
       const size_t k = m.captured(1).toInt();
       if (k < v.ai_slabs.rows.size()) image = v.ai_slabs.rows[k].value(QStringLiteral("overlay_image"));
     }

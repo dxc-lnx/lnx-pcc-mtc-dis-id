@@ -119,6 +119,30 @@ bool is_ai_slab(const QString& key) {
   return m.hasMatch() && m.captured(2).toInt() == m.captured(1).toInt() + 1;
 }
 
+// A slab the reviewer's joint edits changed: new joints, or a joint placed on some frames
+bool slab_changed(const SlabDef& s, const JointEdits& e) {
+  return !is_ai_slab(s.key()) || e.placed.count(s.near) || e.placed.count(s.far);
+}
+
+// The joint's line on a frame: a keyframe of a drawn joint, else a placed frame of an AI joint or fragment
+void set_joint_line(JointEdits& e, const QString& key, int frame, const Line& line) {
+  std::vector<Keyframe>* keys = nullptr;
+  if (key.startsWith(u'M')) {
+    for (ManualJoint& m : e.manual) {
+      if (m.key == key) keys = &m.keys;
+    }
+    if (!keys) return;
+  } else {
+    keys = &e.placed[key];
+  }
+  const auto it = std::find_if(keys->begin(), keys->end(), [frame](const Keyframe& k) { return k.frame == frame; });
+  if (it != keys->end()) {
+    it->line = line;
+  } else {
+    keys->push_back({frame, line});
+  }
+}
+
 }  // namespace
 
 MainWindow::MainWindow(const QString& open_path)
@@ -572,6 +596,8 @@ void MainWindow::connect_signals() {
   connect(canvas_, &Canvas::joint_drawn, this, &MainWindow::add_joint);
   connect(canvas_, &Canvas::joint_moved, this, &MainWindow::move_joint);
   connect(canvas_, &Canvas::changed, this, &MainWindow::check_added_polygons);
+  // queued: placing the joint reloads the canvas, which must not happen inside its own signal
+  connect(canvas_, &Canvas::changed, this, &MainWindow::follow_joint_polygons, Qt::QueuedConnection);
   connect(panel_, &SlabPanel::adjust, this, &MainWindow::adjust_count);
   connect(panel_, &SlabPanel::add_joint, this, [this] { set_tool(Tool::Joint); });
   connect(panel_, &SlabPanel::delete_joint, this, &MainWindow::delete_joint);
@@ -706,7 +732,7 @@ void MainWindow::refresh_tree(int v) {
   for (const SlabDef& s : st->slabs) {
     const SlabStatus status = st->review->status(s.key());
     rows.push_back({s.near, s.far, slab_length_ft(vid, *st->joints, s), status.status == QStringLiteral("reviewed"),
-                    status.flagged, !st->review->adjustments(s.key()).isEmpty(), !is_ai_slab(s.key())});
+                    status.flagged, !st->review->adjustments(s.key()).isEmpty(), slab_changed(s, st->edits)});
   }
   tree_->set_slabs(v, rows);
 }
@@ -777,7 +803,12 @@ void MainWindow::show_frame(int vf) {
     const bool keep = a_keep_view_->isChecked() && canvas_->has_image();
     canvas_->load(vid->image_path(vf), image_scale, ai, human_polygons(*vid, vf, ai), keep);
     known_uids_.clear();
-    for (const Polygon& p : canvas_->human()) known_uids_.insert(p.uid);
+    joint_polys_.clear();
+    const int joint_cls = class_id_by_name(QStringLiteral("Transverse_joint"));
+    for (const Polygon& p : canvas_->human()) {
+      known_uids_.insert(p.uid);
+      if (p.cls == joint_cls) joint_polys_.insert(p.uid, p.pts);
+    }
     frame_ = vf;
     sam_crop_.reset();
     load_ai_pane();
@@ -817,7 +848,7 @@ bool MainWindow::save_review() {
   try {
     // images for the slabs the reviewer's joint edits made (AI slabs keep the pipeline's image)
     for (const SlabDef& s : st->slabs) {
-      if (is_ai_slab(s.key()) || (st->new_images.contains(s.key()) &&
+      if (!slab_changed(s, st->edits) || (st->new_images.contains(s.key()) &&
                                   QFileInfo::exists(QDir(vid->dir).filePath(st->new_images.value(s.key())))))
         continue;
       const std::vector<int> frames =
@@ -1353,6 +1384,14 @@ void MainWindow::refresh_panel() {
     std::sort(mk.frames.begin(), mk.frames.end());
     d.keyframes << mk;
   }
+  for (const QString& key : {s.near, s.far}) {
+    const auto pl = st->edits.placed.find(key);
+    if (pl == st->edits.placed.end() || pl->second.empty()) continue;
+    ManualKeys mk{key, -1, {}};
+    for (const Keyframe& k : pl->second) mk.frames << vid->video_frame(k.frame);
+    std::sort(mk.frames.begin(), mk.frames.end());
+    d.keyframes << mk;
+  }
   d.editable = !st->locked;
   panel_->set_data(d);
 }
@@ -1473,17 +1512,8 @@ void MainWindow::move_joint(const QString& key, const Line& line) {
   VideoState* st = state();
   if (!st || frame_ < 0 || !require_editable()) return;
   JointEdits e = st->edits;
-  const int p = video()->processed(frame_);
-  for (ManualJoint& m : e.manual) {
-    if (m.key != key) continue;
-    auto it = std::find_if(m.keys.begin(), m.keys.end(), [p](const Keyframe& k) { return k.frame == p; });
-    if (it != m.keys.end()) {
-      it->line = line;
-    } else {
-      m.keys.push_back({p, line});
-    }
-  }
-  apply_edits(e, QStringLiteral("Move joint %1").arg(key));
+  set_joint_line(e, key, video()->processed(frame_), line);
+  apply_edits(e, QStringLiteral("Move joint %1 frame %2").arg(key).arg(frame_));
 }
 
 void MainWindow::remove_keyframe(const QString& key, int video_frame) {
@@ -1496,6 +1526,12 @@ void MainWindow::remove_keyframe(const QString& key, int video_frame) {
     if (m.key != key || m.keys.size() < 2) continue;
     const auto it = std::find_if(m.keys.begin() + 1, m.keys.end(), [p](const Keyframe& k) { return k.frame == p; });
     if (it != m.keys.end()) m.keys.erase(it), removed = true;
+  }
+  if (const auto pl = e.placed.find(key); pl != e.placed.end()) {
+    auto& keys = pl->second;
+    const auto it = std::find_if(keys.begin(), keys.end(), [p](const Keyframe& k) { return k.frame == p; });
+    if (it != keys.end()) keys.erase(it), removed = true;
+    if (keys.empty()) e.placed.erase(pl);
   }
   if (!removed) {
     statusBar()->showMessage(QStringLiteral("%1 has no keyframe to remove on frame %2.").arg(key).arg(video_frame), 4000);
@@ -1581,6 +1617,46 @@ void MainWindow::check_added_polygons() {
   }
   known_uids_ = now;
   if (!cls.isEmpty()) panel_->show_count_prompt(cls);
+}
+
+// A Transverse_joint polygon the reviewer added, pasted or changed: its centre line becomes its joint's line on
+// this frame (the matching joint, else a new drawn joint). Ctrl+Alt+Z undoes it like any joint edit.
+void MainWindow::follow_joint_polygons() {
+  VideoState* st = state();
+  const Video* vid = video();
+  const int cls = class_id_by_name(QStringLiteral("Transverse_joint"));
+  if (!st || !vid || frame_ < 0 || cls < 0) return;
+  QHash<qint64, Points> now;
+  std::vector<Line> lines;
+  for (const Polygon& p : canvas_->human()) {
+    if (p.cls != cls) continue;
+    now.insert(p.uid, p.pts);
+    const auto it = joint_polys_.constFind(p.uid);
+    if (p.user.isEmpty() || (it != joint_polys_.constEnd() && *it == p.pts)) continue;  // untouched or unchanged
+    const auto l = polygon_center_line(p.pts, vid->run.imgsz);
+    if (l && l->xr - l->xl >= 10) lines.push_back(*l);
+  }
+  joint_polys_ = now;
+  if (lines.empty() || st->locked) return;
+  const int p = vid->processed(frame_);
+  JointEdits e = st->edits;
+  QStringList what;
+  for (const Line& l : lines) {
+    const QString key = match_joint_polygon(JointSet(*vid, e), p, l);
+    if (key.isEmpty()) {
+      const QString m = QStringLiteral("M%1").arg(e.next_manual++);
+      e.manual.push_back({m, {{p, l}}});
+      what << QStringLiteral("new joint %1").arg(m);
+    } else {
+      set_joint_line(e, key, p, l);
+      what << key;
+    }
+  }
+  apply_edits(e, QStringLiteral("Joint from Transverse_joint polygon: %1").arg(what.join(QStringLiteral(", "))));
+  statusBar()->showMessage(QStringLiteral("Transverse_joint polygon on frame %1: %2 placed there. Ctrl+Alt+Z undoes it.")
+                               .arg(frame_)
+                               .arg(what.join(QStringLiteral(", "))),
+                           8000);
 }
 
 // ---- settings / about -----------------------------------------------------------------------------------------

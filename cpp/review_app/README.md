@@ -18,11 +18,16 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
    frame where the slab is most centred. The slab's two joints are drawn in yellow (dashed = estimated where the
    model didn't detect it on that frame; drawn on the bottom/top row once passed / before seen).
 4. Fix the joints (right panel, all undoable with Ctrl+Alt+Z):
-   - **Add joint** (**J**): click the two ends of a missed or fake joint across the lane. On the other frames it
-     keeps its place between the neighbouring joints (dashed), so it follows their real motion. Where it is off,
-     turn on **J** and drag it there: its line moves it, an end handle tilts it. Each drag sets a keyframe on
-     that frame (solid line); between keyframes its place is blended. **Keyframes** lists them, goes to one, or
-     removes one (not the frame where it was drawn: drag it there instead).
+   - **Add / move joint** (**J**): click the two ends of a missed or fake joint across the lane. On the other
+     frames it keeps its place between the neighbouring joints (dashed), so it follows their real motion. Where
+     any joint is off on a frame (an AI joint too, also one still waiting on the top or bottom row), turn on
+     **J** and drag it there: its line moves it, an end handle tilts it. Each drag places the joint on that frame
+     (solid line). **Keyframes** lists the slab's placed frames, goes to one, or removes one (not the frame where
+     a joint was drawn: drag it there instead).
+   - **Transverse_joint polygons move their joint**: adding, pasting or editing one places the matching joint
+     on its centre line on that frame: the nearest joint in view, else the next joint to come (above them all)
+     or the last one passed (below them all). A polygon between joints and near none adds a joint. The status
+     bar says which; Ctrl+Alt+Z undoes it.
    - **Delete joint**: a false joint, the two slabs beside it become one.
    - **Same joint**: two joints that are one joint tracked twice.
    - **Restore fragment**: a joint the AI saw too briefly to use.
@@ -44,7 +49,7 @@ Everything the app writes is in `<video>/review/`; the AI's files are never chan
 | | |
 |---|---|
 | `review_status.json` | per slab (`<near joint>\|<far joint>`): status, flag + comment, reviewer, time, count changes; frames edited |
-| `joints_reviewed.json` | joint edits (deleted, same, promoted fragments, manual joints with keyframes) and an edit log |
+| `joints_reviewed.json` | joint edits (deleted, same, promoted fragments, manual joints with keyframes, AI joints placed on frames) and an edit log |
 | `slabs_reviewed.csv` | the reviewed slabs, exactly the columns of `slabs.csv`; the deliverables step uses it |
 | `slabs/slab_<near>_<far>.jpg` | images of slabs made by joint edits |
 | `labels_reviewed/<video>_f<frame>.txt` | corrected polygons (YOLO-seg), only frames you changed |

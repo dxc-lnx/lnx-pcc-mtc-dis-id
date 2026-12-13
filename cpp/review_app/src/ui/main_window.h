@@ -160,6 +160,7 @@ class MainWindow : public QMainWindow {
   void set_edits(const JointEdits& edits);                           // applies one (undo/redo)
   void refresh_panel();
   void check_added_polygons();
+  void follow_joint_polygons();  // an added or changed Transverse_joint polygon places its joint on the frame
   void open_settings();
   void about();
   void check_expiry();
@@ -204,6 +205,7 @@ class MainWindow : public QMainWindow {
   QAction *a_prev_frame_, *a_next_frame_, *a_play_, *a_prev_slab_, *a_next_slab_;
   QAction *a_add_joint_, *a_undo_joint_, *a_redo_joint_, *a_review_, *a_flag_;
   QSet<qint64> known_uids_;  // human polygons already on the frame (for the "count it?" prompt)
+  QHash<qint64, Points> joint_polys_;  // the frame's Transverse_joint polygons as last seen (to spot changes)
   QAction *a_undo_, *a_redo_, *a_copy_, *a_cut_, *a_paste_, *a_paste_cursor_, *a_paste_next_, *a_duplicate_,
       *a_merge_, *a_reduce_vertices_, *a_delete_, *a_change_class_, *a_select_all_, *a_hide_selected_,
       *a_show_hidden_, *a_rougher_, *a_finer_;
