@@ -74,6 +74,11 @@ class JointSet {
   int size() const { return static_cast<int>(joints_.size()); }
   QString key(int i) const { return joints_[i].key; }
   QString kind(int i) const { return joints_[i].kind; }  // "ai" | "fragment" | "manual"
+  // Positions from its own lines (AI and fragment detections, placed frames, or a drawn joint's 2+ keyframes):
+  // first/last are where it was seen. Else a drawn joint with one keyframe, kept between its neighbours.
+  bool tracked(int i) const { return joints_[i].track >= 0; }
+  int anchor_frame(int i) const;  // a drawn joint with one keyframe: its frame; else -1
+  double vmax() const { return vmax_; }  // how fast joints move down the image here (px per frame, 95th pct)
   int first_frame(int i) const { return joints_[i].first; }
   int last_frame(int i) const { return joints_[i].last; }
   double y_at(int i, int frame, double x) const;
@@ -98,6 +103,7 @@ class JointSet {
   std::vector<Manual> manual_;
   std::vector<Entry> joints_;  // road order
   double cx_ = 320;
+  double vmax_ = 15;
 };
 
 struct SlabDef {

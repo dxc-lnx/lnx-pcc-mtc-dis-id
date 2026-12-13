@@ -223,6 +223,15 @@ JointSet::JointSet(const Video& v, const JointEdits& e) : cx_(v.run.imgsz / 2.0)
     std::stable_sort(list.begin(), list.end(), [](const JointObs& a, const JointObs& b) { return a.frame < b.frame; });
   }
 
+  // drawn joints with 2+ keyframes: tracked from their keyframes like an AI joint from its detections
+  for (const ManualJoint& mj : e.manual) {
+    if (mj.keys.size() < 2 || e.deleted.contains(mj.key)) continue;
+    auto& list = obs[mj.key];
+    for (const Keyframe& k : mj.keys) list.push_back({k.frame, -1, k.line});
+    std::stable_sort(list.begin(), list.end(), [](const JointObs& a, const JointObs& b) { return a.frame < b.frame; });
+    kind[mj.key] = QStringLiteral("manual");
+  }
+
   std::vector<Entry> tracks;
   for (auto& [key, list] : obs) {
     Entry en;
@@ -235,12 +244,36 @@ JointSet::JointSet(const Video& v, const JointEdits& e) : cx_(v.run.imgsz / 2.0)
     tracks.push_back(en);
   }
   // road order, as build_joints: last seen frame, then lower in the image first; AI ids break exact ties
+  std::vector<Entry> drawn;  // tracked drawn joints: they end where the reviewer stopped, not at the image bottom
+  for (auto it = tracks.begin(); it != tracks.end();) {
+    if (it->kind == QStringLiteral("manual")) {
+      drawn.push_back(*it);
+      it = tracks.erase(it);
+    } else {
+      ++it;
+    }
+  }
   std::sort(tracks.begin(), tracks.end(), [&](const Entry& a, const Entry& b) {
     if (a.last != b.last) return a.last < b.last;
     const double ya = track_[a.track].y_at(a.last, cx_), yb = track_[b.track].y_at(b.last, cx_);
     if (ya != yb) return ya > yb;
     return key_rank(a.key) < key_rank(b.key);
   });
+  // each after every joint nearer than it: lower in the image on a frame both were seen, else seen before it
+  std::sort(drawn.begin(), drawn.end(), [](const Entry& a, const Entry& b) { return a.first < b.first; });
+  const auto nearer = [&](const Entry& t, const Entry& m) {
+    const int lo = std::max(t.first, m.first), hi = std::min(t.last, m.last);
+    if (lo > hi) return t.last < m.first;  // no frame in common: the one seen first
+    const int f = (lo + hi) / 2;
+    return track_[t.track].y_at(f, cx_) > track_[m.track].y_at(f, cx_);
+  };
+  for (const Entry& m : drawn) {
+    size_t at = 0;
+    for (size_t k = 0; k < tracks.size(); ++k) {
+      if (nearer(tracks[k], m)) at = k + 1;
+    }
+    tracks.insert(tracks.begin() + static_cast<std::ptrdiff_t>(at), m);
+  }
 
   // manual joints, between the nearest track joints below and above them where they were drawn
   int last_frame = 0;
@@ -253,7 +286,7 @@ JointSet::JointSet(const Video& v, const JointEdits& e) : cx_(v.run.imgsz / 2.0)
   };
   std::vector<Placed> placed;
   for (const ManualJoint& mj : e.manual) {
-    if (mj.keys.empty() || e.deleted.contains(mj.key)) continue;
+    if (mj.keys.size() != 1 || e.deleted.contains(mj.key)) continue;  // 2+ keyframes: tracked above
     const Keyframe& k0 = mj.keys.front();
     const double ym = line_y(k0.line, cx_);
     Manual m{mj, -1, -1};
@@ -284,6 +317,7 @@ JointSet::JointSet(const Video& v, const JointEdits& e) : cx_(v.run.imgsz / 2.0)
     } else {
       en.first = en.last = k0.frame;
     }
+    en.first = std::min(en.first, k0.frame), en.last = std::max(en.last, k0.frame);  // seen where it was drawn
     manual_.push_back(std::move(m));
     placed.push_back({near_t, ym, en});
   }
@@ -304,6 +338,26 @@ JointSet::JointSet(const Video& v, const JointEdits& e) : cx_(v.run.imgsz / 2.0)
     joints_.push_back(tracks[t]);
     for (; p < placed.size() && placed[p].after == t; ++p) joints_.push_back(placed[p].entry);
   }
+
+  // how fast joints move down the image: 95th percentile of their frame-to-frame speed where they were seen
+  std::vector<double> speeds;
+  for (const TrackJoint& t : track_) {
+    const auto& o = t.obs();
+    for (size_t k = 1; k < o.size(); ++k) {
+      if (o[k].frame == o[k - 1].frame) continue;
+      speeds.push_back(std::abs(t.y_at(o[k].frame, cx_) - t.y_at(o[k - 1].frame, cx_)) / (o[k].frame - o[k - 1].frame));
+    }
+  }
+  if (!speeds.empty()) {
+    const size_t q = std::min(speeds.size() - 1, static_cast<size_t>(0.95 * speeds.size()));
+    std::nth_element(speeds.begin(), speeds.begin() + q, speeds.end());
+    vmax_ = std::max(1.0, speeds[q]);
+  }
+}
+
+int JointSet::anchor_frame(int i) const {
+  const Entry& e = joints_[i];
+  return e.manual >= 0 ? manual_[e.manual].def.keys.front().frame : -1;
 }
 
 double JointSet::manual_y(const Manual& m, int frame, double x) const {
@@ -516,38 +570,42 @@ std::optional<Line> polygon_center_line(const Points& normalized, int imgsz) {
 
 QString match_joint_polygon(const JointSet& js, int frame, const Line& line) {
   const double cx = (line.xl + line.xr) / 2, y = line_y(line, cx);
-  struct Seen {
-    int i;
-    double y;
-  };
-  std::vector<Seen> in_view;
+  // tracked joints seen on this frame, top to bottom (for how close a seen joint must be)
+  std::vector<double> seen;
   for (int i = 0; i < js.size(); ++i) {
-    if (js.first_frame(i) <= frame && frame <= js.last_frame(i)) in_view.push_back({i, js.y_at(i, frame, cx)});
+    if (js.tracked(i) && js.first_frame(i) <= frame && frame <= js.last_frame(i)) seen.push_back(js.y_at(i, frame, cx));
   }
-  std::sort(in_view.begin(), in_view.end(), [](const Seen& a, const Seen& b) { return a.y < b.y; });
-  if (!in_view.empty()) {
-    // the nearest joint in view, when within max(20 px, 30% of its gap to the next joint in view on that side)
-    size_t best = 0;
-    for (size_t k = 1; k < in_view.size(); ++k) {
-      if (std::abs(in_view[k].y - y) < std::abs(in_view[best].y - y)) best = k;
+  std::sort(seen.begin(), seen.end());
+  QString best;
+  double best_ratio = 1 + 1e-9;  // error / tolerance: at most 1, the smallest wins
+  for (int i = 0; i < js.size(); ++i) {
+    double err, tol;
+    if (js.tracked(i)) {
+      const double pred = js.y_at(i, frame, cx);
+      err = std::abs(pred - y);
+      if (js.first_frame(i) <= frame && frame <= js.last_frame(i)) {
+        // seen here: within 20 px, or 30% of the gap to the next seen joint on the line's side
+        tol = 20;
+        const auto it = std::lower_bound(seen.begin(), seen.end(), pred);
+        if (y > pred && it + 1 < seen.end() && it < seen.end()) tol = std::max(tol, 0.3 * (*(it + 1) - pred));
+        if (y < pred && it > seen.begin()) tol = std::max(tol, 0.3 * (pred - *(it - 1)));
+      } else {
+        // estimated beyond where it was seen: the further it had to move, the less sure
+        const double ref = js.y_at(i, frame < js.first_frame(i) ? js.first_frame(i) : js.last_frame(i), cx);
+        tol = 20 + 0.4 * std::abs(pred - ref);
+      }
+    } else {
+      // drawn on one frame only: no motion of its own, so lower later / higher earlier, at most vmax px a frame
+      const int k = js.anchor_frame(i);
+      if (k < 0) continue;
+      const double dy = y - js.y_at(i, k, cx);
+      if ((frame > k && dy < -5) || (frame < k && dy > 5)) continue;
+      err = std::abs(dy);
+      tol = js.vmax() * std::abs(frame - k) + 20;
     }
-    const double d = y - in_view[best].y;
-    double tol = 20;
-    const size_t other = d < 0 ? best - 1 : best + 1;  // wraps past the ends: no neighbour on that side
-    if (other < in_view.size()) tol = std::max(tol, 0.3 * std::abs(in_view[other].y - in_view[best].y));
-    if (std::abs(d) <= tol) return js.key(in_view[best].i);
-    if (y > in_view.front().y && y < in_view.back().y) return {};  // between joints in view: a joint of its own
+    if (err / tol < best_ratio) best_ratio = err / tol, best = js.key(i);
   }
-  const bool above = in_view.empty() || y < in_view.front().y;
-  int pick = -1;
-  for (int i = 0; i < js.size(); ++i) {
-    if (above && js.first_frame(i) > frame && (pick < 0 || js.first_frame(i) < js.first_frame(pick))) pick = i;
-    if (!above && js.last_frame(i) < frame && (pick < 0 || js.last_frame(i) > js.last_frame(pick))) pick = i;
-  }
-  if (pick < 0) return {};
-  // joints move down the image: before it is seen it is higher than where it is first seen, after it is lower
-  const double ref = js.y_at(pick, above ? js.first_frame(pick) : js.last_frame(pick), cx);
-  return (above ? y < ref : y > ref) ? js.key(pick) : QString();
+  return best;
 }
 
 // ---- drawing -------------------------------------------------------------------------------------------------
@@ -571,9 +629,9 @@ std::vector<JointDraw> joint_lines(const Video& v, const JointSet& js, const Sla
     const auto [xl, xr] = js.ends(i);
     Line line;
     QString how = QStringLiteral("estimated");
-    if (frame > js.last_frame(i) && js.kind(i) != QStringLiteral("manual")) {
+    if (frame > js.last_frame(i) && js.tracked(i)) {
       line = {xl, bottom, xr, bottom}, how = QStringLiteral("edge");
-    } else if (frame < js.first_frame(i) && js.kind(i) != QStringLiteral("manual")) {
+    } else if (frame < js.first_frame(i) && js.tracked(i)) {
       line = {xl, 0, xr, 0}, how = QStringLiteral("edge");
     } else {
       line = {xl, js.y_at(i, frame, xl), xr, js.y_at(i, frame, xr)};

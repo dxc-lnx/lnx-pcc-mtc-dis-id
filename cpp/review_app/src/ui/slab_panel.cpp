@@ -43,8 +43,8 @@ SlabPanel::SlabPanel(QWidget* parent) : QWidget(parent) {
   keyframes_->setText(QStringLiteral("Keyframes"));
   keyframes_->setPopupMode(QToolButton::InstantPopup);
   keyframes_->setToolTip(QStringLiteral(
-      "Frames where you placed this slab's joints (solid line). Elsewhere an AI joint follows its detections and a "
-      "drawn joint keeps its place between the neighbouring joints (dashed). With the Joint tool (J) on, drag its line to move it or an end to tilt it, or edit its "
+      "Frames where you placed this slab's joints (solid line). Elsewhere a joint follows its detections and placed "
+      "frames; a joint drawn on one frame only keeps its place between the neighbouring joints (dashed). With the Joint tool (J) on, drag its line to move it or an end to tilt it, or edit its "
       "Transverse_joint polygon: that adds a keyframe."));
   auto* jl = new QGridLayout(joints);
   jl->addWidget(add_joint_, 0, 0);

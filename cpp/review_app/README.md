@@ -19,15 +19,16 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
    model didn't detect it on that frame; drawn on the bottom/top row once passed / before seen).
 4. Fix the joints (right panel, all undoable with Ctrl+Alt+Z):
    - **Add / move joint** (**J**): click the two ends of a missed or fake joint across the lane. On the other
-     frames it keeps its place between the neighbouring joints (dashed), so it follows their real motion. Where
+     frames it keeps its place between the neighbouring joints (dashed). Once it is placed on two or more frames
+     it moves like an AI joint: exact on those frames, in a straight line between them, carried on beyond them,
+     and seen (for the slab's frames) from the first to the last; place it where it enters and leaves. Where
      any joint is off on a frame (an AI joint too, also one still waiting on the top or bottom row), turn on
      **J** and drag it there: its line moves it, an end handle tilts it. Each drag places the joint on that frame
      (solid line). **Keyframes** lists the slab's placed frames, goes to one, or removes one (not the frame where
      a joint was drawn: drag it there instead).
    - **Transverse_joint polygons move their joint**: adding, pasting or editing one places the matching joint
-     on its centre line on that frame: the nearest joint in view, else the next joint to come (above them all)
-     or the last one passed (below them all). A polygon between joints and near none adds a joint. The status
-     bar says which; Ctrl+Alt+Z undoes it.
+     on its centre line on that frame: the joint whose position (seen, or carried on from where it was seen)
+     is closest, if close enough; else it adds a joint. The status bar says which; Ctrl+Alt+Z undoes it.
    - **Delete joint**: a false joint, the two slabs beside it become one.
    - **Same joint**: two joints that are one joint tracked twice.
    - **Restore fragment**: a joint the AI saw too briefly to use.
