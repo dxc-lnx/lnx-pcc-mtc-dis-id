@@ -1,7 +1,8 @@
 """Generate the PCC Review app icon: a perspective concrete road with joints and a few cracks.
 
 Same layout as the AC Distress Review icon (sky, grass, crack face) so the two read as a family, but the
-pavement is light concrete cut into slabs by a longitudinal joint and perspective-spaced transverse joints.
+pavement is light concrete cut into slabs by a longitudinal joint and perspective-spaced transverse joints,
+and the sky is a warm sunset instead of blue so PCC stands apart from the AC icons in a taskbar or dock.
 
 Writes into cpp/review_app/resources/:
   app_icon.png      1024 px master
@@ -55,8 +56,8 @@ def render(size, simple):
     cx = (x0 + x1) / 2
 
     art = Image.new("RGB", (s, s))
-    # Sky
-    art.paste(vgradient(s, int(hy) + 1, (28, 78, 160), (150, 200, 240)), (0, 0))
+    # Sky: sunset (deep orange at the top, warm yellow at the horizon)
+    art.paste(vgradient(s, int(hy) + 1, (214, 84, 32), (252, 196, 92)), (0, 0))
     # Ground (grass) below the horizon
     art.paste(vgradient(s, s - int(hy), (120, 160, 80), (60, 110, 45)), (0, int(hy)))
     d = ImageDraw.Draw(art)
@@ -65,7 +66,7 @@ def render(size, simple):
     if not simple:
         d.polygon([(x0 - tw * 0.1, hy), (x0 + tw * 0.15, hy - th * 0.06), (x0 + tw * 0.38, hy - th * 0.025),
                    (x0 + tw * 0.62, hy - th * 0.07), (x0 + tw * 0.88, hy - th * 0.03), (x1 + tw * 0.1, hy)],
-                  fill=(95, 135, 90))
+                  fill=(110, 120, 80))
 
     # Road trapezoid: vanishing point slightly below horizon so the far end has width
     vp_half = tw * 0.02
