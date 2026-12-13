@@ -51,11 +51,29 @@ Design: [docs/superpowers/specs/2026-12-12-pcc-review-app-design.md](../../docs/
    slab's level). A medium or high divided slab is a **shattered slab**: no other distress is counted for it, so
    `slabs_reviewed.csv` has 0 for every other count except Piece. The panel still shows the real counts.
 6. Fix polygons as in DistressReview (SAM, Polygon Delete, Add, Edit, Paste to Next Frames…); they are saved
-   per frame for retraining and never change the counts directly (a Transverse_joint polygon moves its joint, step 4).
+   per frame for retraining (*File › Export Training Labels…*, below) and never change the counts directly (a
+   Transverse_joint polygon moves its joint, step 4).
    Where polygons overlap, click the same spot again to select the next one underneath (then back to the top
    one); **Shift+H** hides the selected polygon, **Ctrl+Shift+H** shows it again.
 7. **Mark reviewed** (**R**) moves to the next unreviewed slab; **Flag** (**F**) asks for a second opinion.
 8. Back on the Linux machine: `make deliver PROJECT=<project>` ships the reviewed slabs.
+
+## Training labels
+
+*File › Export Training Labels…* copies the frames whose polygons a reviewer corrected into one folder for
+retraining: every video of the open project, every frame with a `review/labels_reviewed/` file (anyone's, as
+synced), whether or not its slab is marked reviewed. Frames nobody edited are left out. Videos another reviewer
+has open are included (the export only reads them). Your current frame is saved first.
+
+```
+<folder>/images/<video>_f<frame>.jpg   the 640×640 frame (labels/images/)
+<folder>/labels/<video>_f<frame>.txt   the corrected polygons, YOLO-seg; empty = every polygon was deleted
+<folder>/data.yaml                     path: . / train: images / val: images, the 19 PCC classes
+```
+
+Files of the same name in the folder are replaced and other files kept, so exporting again to the same
+folder updates it. A label file whose image is missing is skipped and listed. Split it into train/valid, or
+merge it into a `data/segment_vNN` set, before training.
 
 A video one reviewer has open is read-only for everyone else (their name is shown); different videos can be
 reviewed at the same time.
@@ -205,10 +223,10 @@ AC Distress Review icon (dark asphalt with lane paint). The files are committed,
 
 - `dr_tests` (GoogleTest): ported DistressReview tests (label I/O, Polygon Delete, Merge, presence, expiry, SAM) and
   the PCC tests on `tests/data/pcc_clip` (a copy of a test clip's output with frames 252–360): project loading,
-  joint rules (parity with the pipeline), joint edits, review state, slab images.
+  joint rules (parity with the pipeline), joint edits, review state, slab images, training label export.
 - `dr_ui_smoke` opens a copy of `tests/data/pcc_clip` in the real window on Qt's offscreen platform and clicks
   through it: slab, frames, Polygon Delete, Add + undo, split view, SAM, count +1, Add Joint, undo, Delete
-  joint, Mark reviewed, read-only lock. `dr_ui_smoke <screenshot dir> [project dir]` keeps screenshots and the
+  joint, Mark reviewed, Export Training Labels, read-only lock. `dr_ui_smoke <screenshot dir> [project dir]` keeps screenshots and the
   reviewed project.
 - `sam_probe <image> x,y[,label]... [--device cpu|gpu] [--model sam2.1_t]`: SAM from the command line.
 
@@ -216,7 +234,7 @@ AC Distress Review icon (dark asphalt with lane paint). The files are committed,
 
 | | |
 |---|---|
-| `src/core/` | `project` (a video folder), `joints` (port of `pcc_core/joints.py` + joint edits), `review_state`, `slab_image`, `classes` (19 PCC classes); from DistressReview: `label_io`, `polygon_ops`, `compare`, `geometry`, `presence`, `expiry`, `pyfmt` |
+| `src/core/` | `project` (a video folder), `joints` (port of `pcc_core/joints.py` + joint edits), `review_state`, `slab_image`, `training_export`, `classes` (19 PCC classes); from DistressReview: `label_io`, `polygon_ops`, `compare`, `geometry`, `presence`, `expiry`, `pyfmt` |
 | `src/sam/` | SAM 2.1 engine and geometry (from DistressReview) |
 | `src/ui/` | `main_window`, `slab_tree`, `slab_panel`, `frame_scrubber`, `dialogs`; from DistressReview: `canvas` (+ joint lines and the Joint tool), `polygon_item`, `sam_worker` |
 | `tools/` | `sam_probe`, `fetch_windows_deps.ps1`, `make_icon.py` |

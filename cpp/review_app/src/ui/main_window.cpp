@@ -7,6 +7,7 @@
 #include "sam/sam_engine.h"
 #include "ui/frame_scrubber.h"
 #include "core/slab_image.h"
+#include "core/training_export.h"
 #include "ui/sam_worker.h"
 #include "ui/slab_panel.h"
 #include "ui/slab_tree.h"
@@ -31,6 +32,7 @@
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QScreen>
 #include <QScrollBar>
 #include <QShortcut>
@@ -299,6 +301,9 @@ void MainWindow::build_actions() {
                 QStringLiteral("Open output/<project> (or one video folder)"));
   a_save_ = act(QStringLiteral("&Save"), [this] { save_current(); }, {KS::Save},
                 QStringLiteral("Save this frame's polygons and the review"));
+  a_export_training_ = act(QStringLiteral("&Export Training Labels…"), [this] { export_training_dialog(); }, {},
+                           QStringLiteral("Copy the frames with corrected polygons (every video) and their images "
+                                          "into a YOLO-seg folder for retraining"));
   a_settings_ = act(QStringLiteral("Se&ttings…"), [this] { open_settings(); }, {KS("Ctrl+,")});
   a_switch_user_ = act(QStringLiteral("S&witch User…"), [this] { sign_in(false); }, {KS("Ctrl+Shift+U")},
                        QStringLiteral("Change the name saved with new edits and reviews"));
@@ -431,7 +436,7 @@ void MainWindow::build_menus() {
     }
   };
   QMenu* m = mb->addMenu(QStringLiteral("&File"));
-  add_all(m, {a_open_, a_save_, nullptr, a_switch_user_, nullptr, a_settings_, nullptr, a_quit_});
+  add_all(m, {a_open_, a_save_, a_export_training_, nullptr, a_switch_user_, nullptr, a_settings_, nullptr, a_quit_});
   m = mb->addMenu(QStringLiteral("&Edit"));
   add_all(m, {a_undo_, a_redo_, nullptr, a_cut_, a_copy_, a_paste_, a_paste_cursor_, a_paste_next_, a_duplicate_, nullptr,
               a_delete_, a_change_class_, a_reduce_vertices_, a_merge_, a_select_all_, a_hide_selected_, a_show_hidden_,
@@ -870,6 +875,62 @@ bool MainWindow::save_review() {
   return true;
 }
 
+TrainingExport MainWindow::export_training(const QString& out_dir, const std::function<bool(int, int)>& progress) {
+  if (!save_current()) throw std::runtime_error("The current frame could not be saved.");
+  std::vector<const Video*> videos;
+  for (const auto& e : entries_) {
+    if (e.video) videos.push_back(e.video.get());
+  }
+  return export_training_labels(videos, out_dir, progress);
+}
+
+void MainWindow::export_training_dialog() {
+  QString start = settings_.value("export_dir").toString();
+  if (start.isEmpty()) start = root_;
+  const QString out = QFileDialog::getExistingDirectory(this, QStringLiteral("Export training labels to"), start);
+  if (out.isEmpty()) return;
+  settings_.setValue("export_dir", out);
+  const qsizetype existing = QDir(QDir(out).filePath("images")).entryList(QDir::Files).size() +
+                             QDir(QDir(out).filePath("labels")).entryList(QDir::Files).size();
+  if (existing > 0 &&
+      QMessageBox::question(this, QStringLiteral("Export Training Labels"),
+                            QStringLiteral("%1 already has %2 file(s) in images/ and labels/. Files with the same name "
+                                           "will be replaced, the others kept.\n\nContinue?")
+                                .arg(QDir::toNativeSeparators(out))
+                                .arg(existing)) != QMessageBox::Yes) {
+    return;
+  }
+  QProgressDialog dlg(QStringLiteral("Exporting training labels…"), QStringLiteral("Cancel"), 0, 0, this);
+  dlg.setWindowModality(Qt::WindowModal);
+  dlg.setMinimumDuration(500);
+  TrainingExport r;
+  try {
+    r = export_training(out, [&dlg](int i, int n) {
+      dlg.setMaximum(n);
+      dlg.setValue(i);
+      return dlg.wasCanceled();
+    });
+  } catch (const std::exception& e) {
+    dlg.reset();
+    QMessageBox::critical(this, QStringLiteral("Export failed"), QString::fromUtf8(e.what()));
+    return;
+  }
+  dlg.reset();
+  QString msg = QStringLiteral("Exported %1 frame(s) from %2 video(s) to\n%3")
+                    .arg(r.frames)
+                    .arg(r.videos)
+                    .arg(QDir::toNativeSeparators(out));
+  if (r.canceled) msg = QStringLiteral("Canceled. ") + msg;
+  if (r.frames == 0 && !r.canceled) msg += QStringLiteral("\n\nNo frame has corrected polygons yet (review/labels_reviewed is empty).");
+  if (!r.missing_images.isEmpty()) {
+    msg += QStringLiteral("\n\n%1 label file(s) skipped (image missing):\n%2")
+               .arg(r.missing_images.size())
+               .arg(r.missing_images.mid(0, 5).join('\n'));
+    if (r.missing_images.size() > 5) msg += QStringLiteral("\n…");
+  }
+  QMessageBox::information(this, QStringLiteral("Export Training Labels"), msg);
+}
+
 // Announce this reviewer in the video's review/review_presence; a video someone else has open is read-only.
 void MainWindow::update_presence(bool heartbeat) {
   VideoState* st = state();
@@ -1109,6 +1170,7 @@ void MainWindow::update_enabled() {
   const bool joint_edit = has_frame && st && !st->locked;
   a_undo_joint_->setEnabled(joint_edit && st->joint_undo->canUndo());
   a_redo_joint_->setEnabled(joint_edit && st->joint_undo->canRedo());
+  a_export_training_->setEnabled(std::any_of(entries_.begin(), entries_.end(), [](const auto& e) { return e.video != nullptr; }));
   update_undo_actions();
 }
 

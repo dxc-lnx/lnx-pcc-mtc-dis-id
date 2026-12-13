@@ -6,6 +6,7 @@
 #include "core/joints.h"
 #include "core/project.h"
 #include "core/review_state.h"
+#include "core/training_export.h"
 #include "ui/canvas.h"
 #include "ui/dialogs.h"
 
@@ -73,6 +74,9 @@ class MainWindow : public QMainWindow {
   void mark_reviewed();
   void flag_slab();
   void reset_slab();
+  // Saves the current frame, then copies every video's reviewed label files and their images to out_dir
+  // (File › Export Training Labels…). Throws std::runtime_error when the frame can't be saved or a file copied.
+  TrainingExport export_training(const QString& out_dir, const std::function<bool(int, int)>& progress = {});
 
  protected:
   void closeEvent(QCloseEvent* event) override;
@@ -118,6 +122,7 @@ class MainWindow : public QMainWindow {
   bool is_dirty() const;
   bool save_current();                 // the frame's polygons
   bool save_review();                  // review state, new slab images, slabs_reviewed.csv
+  void export_training_dialog();
   void step_slab(int direction);
   void update_presence(bool heartbeat);
   void leave_presence();
@@ -204,7 +209,7 @@ class MainWindow : public QMainWindow {
   QLabel *sb_slab_ = nullptr, *sb_zoom_ = nullptr, *sb_cursor_ = nullptr, *sb_dirty_ = nullptr, *sb_sam_ = nullptr,
          *sb_user_ = nullptr;
 
-  QAction *a_open_, *a_save_, *a_settings_, *a_quit_, *a_switch_user_;
+  QAction *a_open_, *a_save_, *a_export_training_, *a_settings_, *a_quit_, *a_switch_user_;
   QAction *a_prev_frame_, *a_next_frame_, *a_play_, *a_prev_slab_, *a_next_slab_;
   QAction *a_add_joint_, *a_undo_joint_, *a_redo_joint_, *a_review_, *a_flag_;
   QSet<qint64> known_uids_;  // human polygons already on the frame (for the "count it?" prompt)
