@@ -112,6 +112,9 @@ class Canvas : public QGraphicsView {
   int delete_selected();
   // Merge the selected polygons that have the same class and overlap (see merge_overlapping); one undo step
   MergeResult merge_selected();
+  // Divide the visible Piece polygons along visible cracks and transverse joints (see clean_pieces); one undo step,
+  // the parts selected
+  PieceCleanResult clean_pieces();
   void delete_uid(qint64 uid);
   int set_class_selected(int cls_id);
   std::pair<int, int> reduce_vertices_selected(double eps_px);  // (vertices before, after) of the selection

@@ -326,6 +326,8 @@ void MainWindow::build_actions() {
   a_paste_cursor_ = act(QStringLiteral("Paste at &Cursor"), [this] { paste(true); }, {KS("Ctrl+Shift+V")});
   a_paste_next_ = act(QStringLiteral("Paste to &Next Frames…"), [this] { paste_to_next_frames(); }, {},
                       QStringLiteral("Paste the copied polygons into the following frames of this slab"));
+  a_clean_pieces_ = act(QStringLiteral("Clean &Pieces"), [this] { clean_pieces(); }, {},
+                        QStringLiteral("Divide Piece polygons along the cracks and transverse joints that cross them"));
   a_merge_ = act(QStringLiteral("&Merge"), [this] { merge_selected(); }, {},
                  QStringLiteral("Merge the selected polygons that have the same class and overlap or touch"));
   a_duplicate_ = act(QStringLiteral("&Duplicate"), [this] { duplicate_selected(); }, {KS("Ctrl+D")});
@@ -414,7 +416,8 @@ void MainWindow::build_actions() {
   a_shortcuts_ = act(QStringLiteral("&Keyboard Shortcuts"), [this] { ShortcutsDialog(this).exec(); }, {KS("F11")});
 
   edit_actions_ = {a_cut_, a_paste_, a_paste_cursor_, a_paste_next_, a_duplicate_, a_delete_, a_change_class_,
-                   a_reduce_vertices_, a_tool_add_, a_tool_edit_, a_tool_erase_, a_add_joint_, a_review_, a_flag_};
+                   a_reduce_vertices_, a_clean_pieces_, a_tool_add_, a_tool_edit_, a_tool_erase_, a_add_joint_, a_review_,
+                   a_flag_};
   frame_actions_ = {a_save_, a_prev_frame_, a_next_frame_, a_play_, a_prev_slab_, a_next_slab_, a_copy_, a_select_all_};
   frame_actions_ += edit_actions_;
 
@@ -439,7 +442,7 @@ void MainWindow::build_menus() {
   add_all(m, {a_open_, a_save_, a_export_training_, nullptr, a_switch_user_, nullptr, a_settings_, nullptr, a_quit_});
   m = mb->addMenu(QStringLiteral("&Edit"));
   add_all(m, {a_undo_, a_redo_, nullptr, a_cut_, a_copy_, a_paste_, a_paste_cursor_, a_paste_next_, a_duplicate_, nullptr,
-              a_delete_, a_change_class_, a_reduce_vertices_, a_merge_, a_select_all_, a_hide_selected_, a_show_hidden_,
+              a_delete_, a_change_class_, a_reduce_vertices_, a_merge_, a_clean_pieces_, a_select_all_, a_hide_selected_, a_show_hidden_,
               nullptr, a_tool_select_, a_tool_add_, a_tool_edit_, a_tool_erase_, a_tool_sam_, a_sam_region_, a_to_sam_,
               a_rougher_, a_finer_});
   m = mb->addMenu(QStringLiteral("&View"));
@@ -493,6 +496,7 @@ void MainWindow::build_toolbars() {
   tb->addSeparator();
   tb->addAction(a_delete_);
   tb->addAction(a_merge_);
+  tb->addAction(a_clean_pieces_);
   auto* spacer = new QWidget;
   spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
   tb->addWidget(spacer);
@@ -1208,6 +1212,20 @@ void MainWindow::merge_selected() {
   statusBar()->showMessage(r.changed() ? QStringLiteral("Merged %1 polygons into %2.").arg(r.merged).arg(r.groups)
                                        : QStringLiteral("Nothing to merge: different classes, or not touching."),
                            5000);
+}
+
+void MainWindow::clean_pieces() {
+  if (!require_editable()) return;
+  const PieceCleanResult r = canvas_->clean_pieces();
+  if (!r.changed()) {
+    statusBar()->showMessage(QStringLiteral("Nothing to clean: no visible crack or transverse joint divides a piece."), 5000);
+    return;
+  }
+  statusBar()->showMessage(QStringLiteral("Clean pieces: %1 piece(s) divided into %2. Ctrl+Z undoes it.")
+                               .arg(r.divided)
+                               .arg(r.parts),
+                           6000);
+  panel_->show_count_prompt(QStringLiteral("Piece"));  // the Piece count comes from the pipeline: offer +1
 }
 
 void MainWindow::select_all() {

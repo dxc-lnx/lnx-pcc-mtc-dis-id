@@ -151,6 +151,7 @@ class MainWindow : public QMainWindow {
   // editing
   void delete_selected();
   void merge_selected();
+  void clean_pieces();
   void select_all();
   void change_class();
   void reduce_vertices();
@@ -217,7 +218,7 @@ class MainWindow : public QMainWindow {
   QSet<qint64> known_uids_;  // human polygons already on the frame (for the "count it?" prompt)
   QHash<qint64, Points> joint_polys_;  // the frame's Transverse_joint polygons as last seen (to spot changes)
   QAction *a_undo_, *a_redo_, *a_copy_, *a_cut_, *a_paste_, *a_paste_cursor_, *a_paste_next_, *a_duplicate_,
-      *a_merge_, *a_reduce_vertices_, *a_delete_, *a_change_class_, *a_select_all_, *a_hide_selected_,
+      *a_merge_, *a_clean_pieces_, *a_reduce_vertices_, *a_delete_, *a_change_class_, *a_select_all_, *a_hide_selected_,
       *a_show_hidden_, *a_rougher_, *a_finer_;
   QActionGroup* tool_group_;
   QAction *a_tool_select_, *a_tool_add_, *a_tool_edit_, *a_tool_sam_, *a_tool_erase_, *a_sam_region_, *a_to_sam_;

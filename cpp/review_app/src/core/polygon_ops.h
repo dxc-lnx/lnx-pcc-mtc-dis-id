@@ -35,4 +35,18 @@ struct MergeResult {
 };
 MergeResult merge_overlapping(Polygons& polys, const QSet<qint64>& uids, double sx, double sy);
 
+// Clean Pieces: a Piece that Linear_cracking-L/M/H or Transverse_joint polygons divide into two or more significant
+// parts (each at least 100 px^2 and 3% of the piece's area) is replaced by those parts, the cutters' area removed
+// and smaller slivers dropped; each part is a copy (new uid, user = `user`) of the piece and takes its place in
+// order. A piece the cutters only notch, hole or miss is kept exactly, as are all other polygons (the cutters too).
+// Classes in `skip` and polygons whose uid is in `skip_uids` (hidden on the canvas) neither cut nor get cut.
+struct PieceCleanResult {
+  int divided = 0;        // pieces replaced by their parts
+  int parts = 0;          // parts they were divided into
+  QSet<qint64> new_uids;  // uids of the parts
+  bool changed() const { return divided > 0; }
+};
+PieceCleanResult clean_pieces(Polygons& polys, double sx, double sy, const QString& user, const QSet<int>& skip = {},
+                              const QSet<qint64>& skip_uids = {});
+
 }  // namespace dr

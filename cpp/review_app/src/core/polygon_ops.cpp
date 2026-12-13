@@ -1,5 +1,6 @@
 #include "core/polygon_ops.h"
 
+#include "core/classes.h"
 #include "core/geometry.h"
 
 #include <opencv2/imgproc.hpp>
@@ -173,6 +174,63 @@ MergeResult merge_overlapping(Polygons& polys, const QSet<qint64>& uids, double 
     }
   }
   polys = std::move(out);
+  return res;
+}
+
+namespace {
+
+constexpr double kMinPartPx = 100;       // a significant part of a divided piece: at least this many px^2 ...
+constexpr double kMinPartShare = 0.03;   // ... and this share of the piece's area
+
+// Area in image px^2 (shoelace; a keyhole ring gives outer minus hole)
+double area_px(const Points& pts, double sx, double sy) {
+  double a = 0;
+  for (size_t i = 0, j = pts.size() - 1; i < pts.size(); j = i++) {
+    a += (pts[j].x * sx) * (pts[i].y * sy) - (pts[i].x * sx) * (pts[j].y * sy);
+  }
+  return std::abs(a) / 2;
+}
+
+}  // namespace
+
+PieceCleanResult clean_pieces(Polygons& polys, double sx, double sy, const QString& user, const QSet<int>& skip,
+                              const QSet<qint64>& skip_uids) {
+  PieceCleanResult res;
+  const int piece = class_id_by_name(QStringLiteral("Piece"));
+  QSet<int> cutter_cls;
+  for (const char* name : {"Linear_cracking-L", "Linear_cracking-M", "Linear_cracking-H", "Transverse_joint"}) {
+    cutter_cls.insert(class_id_by_name(QString::fromLatin1(name)));
+  }
+  const auto visible = [&](const Polygon& p) { return !skip.contains(p.cls) && !skip_uids.contains(p.uid); };
+  std::vector<const Points*> cutters;
+  for (const auto& p : polys) {
+    if (cutter_cls.contains(p.cls) && visible(p) && p.pts.size() >= 3) cutters.push_back(&p.pts);
+  }
+  if (piece < 0 || cutters.empty()) return res;
+
+  std::vector<std::optional<std::vector<Points>>> pieces(polys.size());
+  for (size_t i = 0; i < polys.size(); ++i) {
+    const Polygon& p = polys[i];
+    if (p.cls != piece || !visible(p)) continue;
+    std::optional<std::vector<Points>> rest = cut(p, cutters, sx, sy);
+    if (!rest) continue;
+    const double min_area = std::max(kMinPartPx, kMinPartShare * area_px(p.pts, sx, sy));
+    std::vector<Points> parts;
+    for (auto& ring : *rest) {
+      if (area_px(ring, sx, sy) >= min_area) parts.push_back(std::move(ring));
+    }
+    if (parts.size() < 2) continue;  // notched, holed or only slivers cut off: keep the piece as it is
+    ++res.divided;
+    res.parts += static_cast<int>(parts.size());
+    pieces[i] = std::move(parts);
+  }
+  if (!res.changed()) return res;
+  QSet<qint64> before;
+  for (const auto& p : polys) before.insert(p.uid);
+  apply_pieces(polys, pieces, user);
+  for (const auto& p : polys) {
+    if (!before.contains(p.uid)) res.new_uids.insert(p.uid);
+  }
   return res;
 }
 

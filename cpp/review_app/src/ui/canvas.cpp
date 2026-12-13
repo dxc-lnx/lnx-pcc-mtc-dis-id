@@ -612,6 +612,13 @@ MergeResult Canvas::merge_selected() {
   return res;
 }
 
+PieceCleanResult Canvas::clean_pieces() {
+  const auto [sx, sy] = scale_xy_;
+  const PieceCleanResult res = dr::clean_pieces(human_, sx, sy, user_, hidden_classes_, hidden_uids_);
+  if (res.changed()) commit(QStringLiteral("Clean pieces (%1 divided)").arg(res.divided), res.new_uids);
+  return res;
+}
+
 void Canvas::delete_uid(qint64 uid) {
   human_.erase(std::remove_if(human_.begin(), human_.end(), [&](const Polygon& p) { return p.uid == uid; }),
                human_.end());
