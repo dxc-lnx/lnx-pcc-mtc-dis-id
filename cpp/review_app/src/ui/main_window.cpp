@@ -1119,7 +1119,7 @@ void MainWindow::refresh_training_row(int i) {
   QSet<int> classes;
   for (const Polygon& p : polys) classes.insert(p.cls);
   training_list_->set_row(i, static_cast<int>(polys.size()), classes, training_review_->edited(stem),
-                          training_review_->reviewed(stem));
+                          training_review_->reviewed(stem), training_review_->users(stem));
 }
 
 void MainWindow::update_training_progress() {

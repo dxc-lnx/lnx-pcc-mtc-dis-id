@@ -98,7 +98,8 @@ merge it into a `data/segment_vNN` set, before training.
 *File › Open Training Labels Folder…* opens such a folder (or its `images/` or `labels/` folder) to review and
 correct its labels before training. The left dock lists its frames with their polygon count (✓ reviewed,
 ✎ edited) and the progress; *Show* narrows it to the frames edited, unedited, reviewed, unreviewed, empty, or
-with a given class, and Left / Right step through the frames shown. Every polygon tool works (SAM too); there is
+with a given class, and the user filter next to it to the frames one person edited or reviewed (combined with
+*Show*); Left / Right step through the frames shown. Every polygon tool works (SAM too); there is
 no AI layer, slabs or joints. *Mark Frame Reviewed* (R, Ctrl+Enter, or the button under the list) saves the
 frame, marks it reviewed and goes to the next unreviewed one; saving an edit marks the frame edited and
 reviewed. Edits are saved to the folder's `labels/<frame>.txt` (when changing frames, on Save and on quit), never

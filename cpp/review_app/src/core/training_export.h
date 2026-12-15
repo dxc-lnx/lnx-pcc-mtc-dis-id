@@ -75,6 +75,7 @@ class TrainingReview {
   bool edited(const QString& stem) const;
   bool reviewed(const QString& stem) const;
   QString describe(const QString& stem) const;  // "edited by Ann 2026-12-14 10:30", "reviewed by …" or ''
+  QStringList users(const QString& stem) const;  // who edited it, then who reviewed it (once each)
   int edited_count() const;
   int reviewed_count() const;
   // These write the file; throw std::runtime_error when it can't be written

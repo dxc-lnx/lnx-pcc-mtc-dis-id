@@ -182,6 +182,15 @@ QString TrainingReview::describe(const QString& stem) const {
   return QString();
 }
 
+QStringList TrainingReview::users(const QString& stem) const {
+  const Mark m = marks_.value(stem);
+  QStringList out;
+  for (const QString& u : {m.edited_by, m.reviewed_by}) {
+    if (!u.isEmpty() && !out.contains(u)) out << u;
+  }
+  return out;
+}
+
 int TrainingReview::edited_count() const {
   int n = 0;
   for (const Mark& m : marks_) n += !m.edited_at.isEmpty();

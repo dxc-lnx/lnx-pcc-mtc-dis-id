@@ -1,6 +1,7 @@
 #include "ui/training_list.h"
 
 #include "core/classes.h"
+#include "ui/slab_tree.h"  // kUserFilterAll
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -8,6 +9,8 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace dr {
 
@@ -27,6 +30,10 @@ TrainingList::TrainingList(QWidget* parent) : QWidget(parent) {
   filter_->addItem(QStringLiteral("Empty (no polygons)"), int(kEmpty));
   for (const auto& c : pcc_classes()) filter_->addItem(QStringLiteral("With %1  %2").arg(c.id).arg(c.name), c.id);
   filter_->setToolTip(QStringLiteral("Show only these frames; Left / Right step through the ones shown"));
+  user_ = new QComboBox;
+  user_->addItem(kUserFilterAll);
+  user_->setToolTip(QStringLiteral("Show only the frames this person edited or reviewed"));
+  user_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   list_ = new QListWidget;
   list_->setUniformItemSizes(true);
   progress_ = new QLabel;
@@ -36,6 +43,7 @@ TrainingList::TrainingList(QWidget* parent) : QWidget(parent) {
   auto* top = new QHBoxLayout;
   top->addWidget(new QLabel(QStringLiteral("Show:")));
   top->addWidget(filter_, 1);
+  top->addWidget(user_, 1);
   auto* lay = new QVBoxLayout(this);
   lay->setContentsMargins(2, 2, 2, 2);
   lay->addLayout(top);
@@ -44,6 +52,12 @@ TrainingList::TrainingList(QWidget* parent) : QWidget(parent) {
   lay->addWidget(review_);
   connect(review_, &QPushButton::clicked, this, &TrainingList::mark_reviewed);
   connect(filter_, &QComboBox::currentIndexChanged, this, [this](int) {
+    apply_filter();
+    emit filter_changed();
+  });
+  connect(user_, &QComboBox::currentIndexChanged, this, [this](int) {
+    if (updating_) return;
+    user_choice_ = user_->currentText();
     apply_filter();
     emit filter_changed();
   });
@@ -61,15 +75,44 @@ void TrainingList::set_frames(const QStringList& stems) {
     list_->addItem(QString());
     update_text(i);
   }
+  update_users();
   apply_filter();
   updating_ = false;
 }
 
-void TrainingList::set_row(int i, int count, const QSet<int>& classes, bool edited, bool reviewed) {
+void TrainingList::set_row(int i, int count, const QSet<int>& classes, bool edited, bool reviewed,
+                           const QStringList& users) {
   if (i < 0 || i >= static_cast<int>(rows_.size())) return;
-  rows_[i] = {count, classes, edited, reviewed};
+  rows_[i] = {count, classes, edited, reviewed, users};
   update_text(i);
+  for (const QString& u : users) {
+    if (user_->findText(u) < 0) {
+      update_users();
+      break;
+    }
+  }
   list_->setRowHidden(i, !accepts(i));
+}
+
+// Everyone named on a frame, sorted, after "All users"; the chosen one stays chosen while it is listed
+void TrainingList::update_users() {
+  QStringList names;
+  for (const Row& r : rows_) {
+    for (const QString& u : r.users) {
+      if (!names.contains(u)) names << u;
+    }
+  }
+  names.sort(Qt::CaseInsensitive);
+  names.prepend(kUserFilterAll);
+  QStringList now;
+  for (int i = 0; i < user_->count(); ++i) now << user_->itemText(i);
+  if (now == names) return;
+  const bool was = updating_;
+  updating_ = true;
+  user_->clear();
+  user_->addItems(names);
+  user_->setCurrentIndex(std::max(0, static_cast<int>(names.indexOf(user_choice_))));
+  updating_ = was;
 }
 
 void TrainingList::set_progress(int reviewed, int edited, int total) {
@@ -86,6 +129,8 @@ void TrainingList::set_current(int i) {
 bool TrainingList::accepts(int i) const {
   if (i < 0 || i >= static_cast<int>(rows_.size())) return false;
   const Row& r = rows_[i];
+  const QString user = user_->currentText();
+  if (user != kUserFilterAll && !r.users.contains(user)) return false;
   const int f = filter_->currentData().toInt();
   switch (f) {
     case kAll: return true;
