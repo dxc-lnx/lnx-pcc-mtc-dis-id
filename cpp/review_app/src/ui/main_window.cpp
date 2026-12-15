@@ -388,7 +388,7 @@ void MainWindow::build_actions() {
                       {KS("Ctrl+Alt+Z")});
   a_redo_joint_ = act(QStringLiteral("Redo Joint Edit"), [this] { if (state()) state()->joint_undo->redo(); },
                       {KS("Ctrl+Alt+Y")});
-  a_review_ = act(QStringLiteral("Mark Slab Reviewed"), [this] { mark_reviewed(); },
+  a_review_ = act(QStringLiteral("Mark Slab Reviewed"), [this] { training_ ? mark_frame_reviewed() : mark_reviewed(); },
                   {KS("R"), KS("Ctrl+Return"), KS("Ctrl+Enter")},
                   QStringLiteral("Save, mark this slab reviewed and go to the next unreviewed one"));
   a_flag_ = act(QStringLiteral("Flag Slab…"), [this] { flag_slab(); }, {KS("F")},
@@ -477,7 +477,6 @@ void MainWindow::build_menus() {
   m->addAction(tree_dock_->toggleViewAction());
   m->addAction(panel_dock_->toggleViewAction());
   m = mb->addMenu(QStringLiteral("&Review"));
-  review_menu_ = m;
   add_all(m, {a_prev_frame_, a_next_frame_, a_play_, nullptr, a_prev_slab_, a_next_slab_, nullptr, a_review_, a_flag_,
               nullptr, a_add_joint_, a_undo_joint_, a_redo_joint_});
   m = mb->addMenu(QStringLiteral("&Help"));
@@ -634,7 +633,8 @@ void MainWindow::connect_signals() {
   connect(training_list_, &TrainingList::frame_activated, this, [this](int i) {
     if (training_list_->accepts(i)) scrubber_->set_current(i);
   });
-  connect(training_list_, &TrainingList::filter_changed, this, &MainWindow::reset_training_frames);
+  connect(training_list_, &TrainingList::filter_changed, this, [this] { reset_training_frames(); });
+  connect(training_list_, &TrainingList::mark_reviewed, this, &MainWindow::mark_frame_reviewed);
 }
 
 // ---- startup / project ----------------------------------------------------------------------------------------
@@ -886,8 +886,13 @@ bool MainWindow::save_current() {
       return false;
     }
     canvas_->undo_stack()->setClean();
-    training_edited_.insert(stem);
+    try {
+      training_review_->mark_edited(stem, reviewer_);
+    } catch (const std::exception& e) {  // the label is saved; only its mark is not
+      QMessageBox::warning(this, QStringLiteral("Save failed"), QString::fromUtf8(e.what()));
+    }
     refresh_training_row(frame_);
+    update_training_progress();
     sb_dirty_->clear();
     return true;
   }
@@ -1043,7 +1048,6 @@ bool MainWindow::open_training(const QString& dir) {
     }
   }
   scrubber_->set_playing(false);
-  const bool same = training_ && training_->dir == set.dir;
   if (!training_) {  // leaving the slab view: no video is open any more
     mode_before_training_ = canvas_->mode();
     panel_was_visible_ = panel_dock_->isVisible();
@@ -1060,15 +1064,19 @@ bool MainWindow::open_training(const QString& dir) {
   }
   frame_ = -1;
   training_ = std::move(set);
-  if (!same) training_edited_.clear();
+  training_review_.emplace(training_->dir);
   settings_.setValue("training_dir", training_->dir);
   static_cast<QStackedWidget*>(tree_dock_->widget())->setCurrentWidget(training_list_);
   tree_dock_->setWindowTitle(QStringLiteral("Training labels"));
   panel_dock_->hide();
-  review_menu_->menuAction()->setVisible(false);
+  // the Review menu keeps the frame items and Mark Frame Reviewed (and so its R shortcut)
+  for (QAction* a : {a_prev_slab_, a_next_slab_, a_flag_, a_add_joint_, a_undo_joint_, a_redo_joint_}) a->setVisible(false);
+  a_review_->setText(QStringLiteral("Mark Frame Reviewed"));
+  a_review_->setStatusTip(QStringLiteral("Save, mark this frame reviewed and go to the next unreviewed one"));
   set_mode(DisplayMode::Human);
   training_list_->set_frames(training_->stems);
   for (int i = 0; i < training_->stems.size(); ++i) refresh_training_row(i);
+  update_training_progress();
   reset_training_frames();
   if (scrubber_->current() < 0) show_frame(0);  // the filter shows none: still open the first frame
   statusBar()->showMessage(QStringLiteral("Opened %1 training frame(s) from %2. Edits are saved in its labels/ folder.")
@@ -1090,13 +1098,15 @@ void MainWindow::leave_training() {
   if (!training_) return;
   scrubber_->set_playing(false);
   training_.reset();
-  training_edited_.clear();
+  training_review_.reset();
   frame_ = -1;
   training_list_->set_frames({});
   static_cast<QStackedWidget*>(tree_dock_->widget())->setCurrentWidget(tree_);
   tree_dock_->setWindowTitle(QStringLiteral("Videos and slabs"));
   if (panel_was_visible_) panel_dock_->show();
-  review_menu_->menuAction()->setVisible(true);
+  for (QAction* a : {a_prev_slab_, a_next_slab_, a_flag_, a_add_joint_, a_undo_joint_, a_redo_joint_}) a->setVisible(true);
+  a_review_->setText(QStringLiteral("Mark Slab Reviewed"));
+  a_review_->setStatusTip(QStringLiteral("Save, mark this slab reviewed and go to the next unreviewed one"));
   set_mode(mode_before_training_);
   sb_slab_->clear();
   setWindowTitle(QStringLiteral("PCC Review"));
@@ -1108,13 +1118,49 @@ void MainWindow::refresh_training_row(int i) {
   const Polygons polys = i == frame_ ? canvas_->human() : read_labels(training_->label_path(stem));
   QSet<int> classes;
   for (const Polygon& p : polys) classes.insert(p.cls);
-  training_list_->set_row(i, static_cast<int>(polys.size()), classes, training_edited_.contains(stem));
+  training_list_->set_row(i, static_cast<int>(polys.size()), classes, training_review_->edited(stem),
+                          training_review_->reviewed(stem));
 }
 
-void MainWindow::reset_training_frames() {
+void MainWindow::update_training_progress() {
+  if (!training_) return;
+  int reviewed = 0, edited = 0;
+  for (const QString& s : std::as_const(training_->stems)) {
+    reviewed += training_review_->reviewed(s);
+    edited += training_review_->edited(s);
+  }
+  training_list_->set_progress(reviewed, edited, static_cast<int>(training_->stems.size()));
+}
+
+void MainWindow::mark_frame_reviewed() {
+  if (!training_ || frame_ < 0 || !require_editable()) return;
+  if (!save_current()) return;
+  const int cur = frame_;
+  try {
+    training_review_->mark_reviewed(training_->stems[cur], reviewer_);
+  } catch (const std::exception& e) {
+    QMessageBox::critical(this, QStringLiteral("Save failed"), QString::fromUtf8(e.what()));
+    return;
+  }
+  refresh_training_row(cur);
+  update_training_progress();
+  const int n = static_cast<int>(training_->stems.size());
+  int next = -1;
+  for (int k = 1; k <= n && next < 0; ++k) {  // the next unreviewed frame the filter shows (wrapping)
+    const int i = (cur + k) % n;
+    if (training_list_->accepts(i) && !training_review_->reviewed(training_->stems[i])) next = i;
+  }
+  reset_training_frames(next);
+  if (next < 0) {
+    update_status_line();
+    statusBar()->showMessage(QStringLiteral("Every frame shown is reviewed."), 6000);
+  }
+}
+
+void MainWindow::reset_training_frames(int go_to) {
   if (!training_) return;
   const std::vector<int> frames = training_list_->visible();
-  const int keep = frame_;
+  const int keep = go_to >= 0 ? go_to : frame_;
   scrubber_->blockSignals(true);
   scrubber_->set_frames(frames, 5, frames.empty() ? QStringLiteral("no frame matches the filter") : QString(),
                         training_->stems);
@@ -1157,6 +1203,9 @@ void MainWindow::update_status_line() {
                           .arg(frame_ + 1)
                           .arg(training_->stems.size())
                           .arg(stem));
+    if (const QString mark = training_review_->describe(stem); !mark.isEmpty()) {
+      sb_slab_->setText(sb_slab_->text() + QStringLiteral(" • ") + mark);
+    }
     setWindowTitle(QStringLiteral("%1 — %2 — Training labels — PCC Review").arg(stem, QDir(training_->dir).dirName()));
     return;
   }
@@ -1377,7 +1426,7 @@ void MainWindow::update_enabled() {
   a_mode_[int(DisplayMode::Ai)]->setEnabled(!training_);
   a_mode_[int(DisplayMode::Both)]->setEnabled(!training_);
   if (training_) {
-    for (QAction* a : {a_paste_next_, a_add_joint_, a_review_, a_flag_, a_prev_slab_, a_next_slab_}) a->setEnabled(false);
+    for (QAction* a : {a_paste_next_, a_add_joint_, a_flag_, a_prev_slab_, a_next_slab_}) a->setEnabled(false);
   }
   update_undo_actions();
 }

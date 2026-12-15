@@ -96,11 +96,14 @@ same video, the second one's frames get `__<project folder>` added to the name. 
 merge it into a `data/segment_vNN` set, before training.
 
 *File › Open Training Labels Folder…* opens such a folder (or its `images/` or `labels/` folder) to review and
-correct its labels before training. The left dock lists its frames with their polygon count; *Show* narrows it
-to the frames edited this session, the empty ones, or those with a given class, and Left / Right step through
-the frames shown. Every polygon tool works (SAM too); there is no AI layer, slabs, joints or review status.
-Edits are saved to the folder's `labels/<frame>.txt` (when changing frames, on Save and on quit), never to the
-project. An image without a label file is an empty frame; a label file without its image is listed and not
+correct its labels before training. The left dock lists its frames with their polygon count (✓ reviewed,
+✎ edited) and the progress; *Show* narrows it to the frames edited, unedited, reviewed, unreviewed, empty, or
+with a given class, and Left / Right step through the frames shown. Every polygon tool works (SAM too); there is
+no AI layer, slabs or joints. *Mark Frame Reviewed* (R, Ctrl+Enter, or the button under the list) saves the
+frame, marks it reviewed and goes to the next unreviewed one; saving an edit marks the frame edited and
+reviewed. Edits are saved to the folder's `labels/<frame>.txt` (when changing frames, on Save and on quit), never
+to the project; the marks (who, when) go to the folder's `training_review.json`, which training ignores. When
+Export replaces a label that was changed in the folder, that frame's marks are removed. An image without a label file is an empty frame; a label file without its image is listed and not
 shown. *File › Open Project Folder…* returns to the slab view. Because exporting again replaces files of the
 same name, Export first lists the label files in the folder that differ from the project's version (corrected
 there) and asks before replacing them.

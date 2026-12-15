@@ -5,7 +5,10 @@
 
 #include <QDir>
 #include <QFile>
+#include <QDateTime>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSet>
 
 #include <stdexcept>
@@ -122,6 +125,14 @@ TrainingExport export_training_labels(const QString& root, const QString& out_di
   }
   const int total = static_cast<int>(src.items.size());
   const QStringList names = out_names(src.items);
+  QStringList replaced;  // labels already there that differ: their review marks go
+  for (int i = 0; i < total; ++i) {
+    const QString target = QDir(lbl_out).filePath(names[i] + QStringLiteral(".txt"));
+    if (QFileInfo::exists(target) && read_bytes(target) != read_bytes(src.items[i].label)) replaced << names[i];
+  }
+  if (!replaced.isEmpty() && QFileInfo::exists(QDir(out_dir).filePath(QStringLiteral("training_review.json")))) {
+    TrainingReview(out_dir).forget(replaced);
+  }
   QSet<QString> with_frames;
   for (int i = 0; i < total; ++i) {
     const Item& it = src.items[i];
@@ -139,6 +150,93 @@ TrainingExport export_training_labels(const QString& root, const QString& out_di
   atomic_write_text(QDir(out_dir).filePath(QStringLiteral("data.yaml")), training_data_yaml());
   if (progress && !r.canceled) progress(total, total);
   return r;
+}
+
+// ---- TrainingReview ----
+
+TrainingReview::TrainingReview(const QString& dir) : dir_(QDir(dir).absolutePath()) { load(); }
+
+QString TrainingReview::path() const { return QDir(dir_).filePath(QStringLiteral("training_review.json")); }
+
+void TrainingReview::load() {
+  marks_.clear();
+  QFile f(path());
+  if (!f.open(QIODevice::ReadOnly)) return;
+  const QJsonObject frames = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("frames")).toObject();
+  for (auto it = frames.begin(); it != frames.end(); ++it) {
+    const QJsonObject o = it.value().toObject();
+    marks_.insert(it.key(), {o.value(QStringLiteral("edited_by")).toString(), o.value(QStringLiteral("edited_at")).toString(),
+                             o.value(QStringLiteral("reviewed_by")).toString(),
+                             o.value(QStringLiteral("reviewed_at")).toString()});
+  }
+}
+
+bool TrainingReview::edited(const QString& stem) const { return !marks_.value(stem).edited_at.isEmpty(); }
+bool TrainingReview::reviewed(const QString& stem) const { return !marks_.value(stem).reviewed_at.isEmpty(); }
+
+QString TrainingReview::describe(const QString& stem) const {
+  const Mark m = marks_.value(stem);
+  auto when = [](const QString& iso) { return QString(iso).replace(u'T', u' ').left(16); };
+  if (!m.edited_at.isEmpty()) return QStringLiteral("edited by %1 %2").arg(m.edited_by, when(m.edited_at));
+  if (!m.reviewed_at.isEmpty()) return QStringLiteral("reviewed by %1 %2").arg(m.reviewed_by, when(m.reviewed_at));
+  return QString();
+}
+
+int TrainingReview::edited_count() const {
+  int n = 0;
+  for (const Mark& m : marks_) n += !m.edited_at.isEmpty();
+  return n;
+}
+
+int TrainingReview::reviewed_count() const {
+  int n = 0;
+  for (const Mark& m : marks_) n += !m.reviewed_at.isEmpty();
+  return n;
+}
+
+void TrainingReview::change(const std::function<void(QHash<QString, Mark>&)>& apply) {
+  load();  // others' marks, as on disk now; only the frames `apply` changes are this object's
+  apply(marks_);
+  QJsonObject frames;
+  for (auto it = marks_.cbegin(); it != marks_.cend(); ++it) {
+    const Mark& m = it.value();
+    QJsonObject o;
+    if (!m.edited_at.isEmpty()) {
+      o.insert(QStringLiteral("edited_by"), m.edited_by);
+      o.insert(QStringLiteral("edited_at"), m.edited_at);
+    }
+    if (!m.reviewed_at.isEmpty()) {
+      o.insert(QStringLiteral("reviewed_by"), m.reviewed_by);
+      o.insert(QStringLiteral("reviewed_at"), m.reviewed_at);
+    }
+    if (!o.isEmpty()) frames.insert(it.key(), o);
+  }
+  atomic_write_text(path(), QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("frames"), frames}})
+                                                  .toJson(QJsonDocument::Indented)));
+}
+
+void TrainingReview::mark_edited(const QString& stem, const QString& who) {
+  const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
+  change([&](QHash<QString, Mark>& marks) {
+    Mark& m = marks[stem];
+    m.edited_by = m.reviewed_by = who;
+    m.edited_at = m.reviewed_at = now;
+  });
+}
+
+void TrainingReview::mark_reviewed(const QString& stem, const QString& who) {
+  const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
+  change([&](QHash<QString, Mark>& marks) {
+    Mark& m = marks[stem];
+    m.reviewed_by = who;
+    m.reviewed_at = now;
+  });
+}
+
+void TrainingReview::forget(const QStringList& stems) {
+  change([&](QHash<QString, Mark>& marks) {
+    for (const QString& s : stems) marks.remove(s);
+  });
 }
 
 QStringList changed_export_targets(const QString& root, const QString& out_dir) {

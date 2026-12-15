@@ -74,6 +74,9 @@ class MainWindow : public QMainWindow {
   void joint_menu(const QString& key, const QPoint& global_pos);  // right-click on a joint line (Joint tool)
   void go_to_frame(int video_frame);  // in the current slab, else a slab of the frame (one with a drawn joint first)
   void mark_reviewed();
+  // Training labels view: save, mark the frame reviewed, go to the next unreviewed frame the filter shows (R)
+  void mark_frame_reviewed();
+  const TrainingReview* training_review() const { return training_review_ ? &*training_review_ : nullptr; }
   void flag_slab();
   void reset_slab();
   // Saves the current frame, then copies the reviewed label files and their images of the video folders under
@@ -137,7 +140,10 @@ class MainWindow : public QMainWindow {
   void open_training_dialog();
   void leave_training();              // back to the slab view (opening a project)
   void refresh_training_row(int i);   // its count, classes and ✎ from the canvas (current frame) or the file
-  void reset_training_frames();       // the scrubber steps through the frames the list's filter shows
+  void update_training_progress();
+  // The scrubber steps through the frames the list's filter shows; then shows `go_to`, else the current frame, else
+  // the nearest one shown
+  void reset_training_frames(int go_to = -1);
   void step_slab(int direction);
   void update_presence(bool heartbeat);
   void leave_presence();
@@ -207,7 +213,7 @@ class MainWindow : public QMainWindow {
   expiry::Config expiry_cfg_ = expiry::build_config();
   QString presence_dir_, presence_reviewer_;
   std::optional<TrainingSet> training_;   // the training labels view; frame_ is then an index into its stems
-  QSet<QString> training_edited_;         // stems saved in this session
+  std::optional<TrainingReview> training_review_;  // its edited / reviewed marks (training_review.json)
   DisplayMode mode_before_training_ = DisplayMode::Human;
   bool panel_was_visible_ = true;
 
@@ -219,7 +225,6 @@ class MainWindow : public QMainWindow {
   FrameScrubber* scrubber_;
   SlabTree* tree_;
   TrainingList* training_list_ = nullptr;
-  QMenu* review_menu_ = nullptr;
   SlabPanel* panel_ = nullptr;
   QLabel* banner_;
   QDockWidget *tree_dock_ = nullptr, *panel_dock_ = nullptr;
